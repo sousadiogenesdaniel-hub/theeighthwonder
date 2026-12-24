@@ -1,0 +1,44 @@
+# The Eighth Wonder
+
+App pessoal de finanças que responde a uma pergunta: **posso gastar?** É um site que se instala no celular, funciona sem
+internet e não se conecta a nenhum banco.
+
+> Este repositório é público e guarda **só o código**. Nunca coloque aqui extratos, backups nem valores reais.
+
+## O que já faz
+
+- **Hoje:** quanto ainda cabe em cada categoria até o próximo salário, e por dia.
+- **Registrar:** valor, categoria e forma de pagamento. Em compra parcelada, a 1ª parcela desconta da categoria; as outras entram em Dívidas e parcelas nos meses seguintes.
+- **Plano:** cada real do salário ganha um destino. A Doação tem mínimo de 10% do líquido e, se não for feita, continua pendente nos meses seguintes.
+- **Dívidas e parcelas**, **Mês**, **Categorias** e **Ouro** (premia a disciplina, nunca a compra).
+- **Dois aparelhos:** sincroniza por um repositório privado do próprio dono, com tudo criptografado antes de sair do aparelho.
+
+## Regras
+
+- O mês do app é o **ciclo do salário**: do 1º dia útil até a véspera do próximo. Uma compra em 2 de janeiro, antes do salário, ainda é de dezembro.
+- Investir não conta como gasto. Compra no crédito conta na data da compra, não na da fatura.
+- Ouro: fechar o dia +10; semana no ritmo da Diversão com 4 dias fechados +50; revisar a semana +30; aporte do mês +100; quitar dívida parcelada +200. Estourar o limite não tira ouro.
+
+## Segurança
+
+Uma chave aleatória (AES-GCM 256) cifra os dados. Ela é guardada trancada pela senha e pelo código de recuperação
+(PBKDF2-SHA-256, 600 mil iterações). Sem um dos dois, ninguém recupera os dados. Com "Manter aberto neste aparelho", a chave
+fica no navegador em forma que não pode ser exportada, e quem protege é o bloqueio de tela.
+
+## Código
+
+Sem build e sem dependências: `js/nucleo.js` (regras do dinheiro), `js/cripto.js`, `js/dados.js` (armazenamento e junção),
+`js/sync.js` (GitHub), `js/app.js` (telas), `js/fx.js` (ouro), `sw.js` (uso sem internet).
+
+- Testes: `npm test`. No navegador, com o Playwright instalado: `node test/e2e.cjs`.
+- **Ao publicar qualquer mudança, aumente `VERSAO` em `sw.js`.** Sem isso os aparelhos continuam na versão antiga.
+- Registros nunca são apagados de verdade, só marcados com `del`, para a sincronização não os trazer de volta.
+
+## Próximas etapas
+
+1. Extratos OFX e fechamento do mês (planejado × anotado × banco).
+2. Cupom fiscal pelo QR code.
+3. Metas e simulação de juros compostos.
+4. Envio do ouro para o app O Sistema.
+
+Fonte Archivo, licença OFL (`fonts/LICENSE.txt`).

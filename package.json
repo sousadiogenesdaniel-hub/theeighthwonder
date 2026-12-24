@@ -1,0 +1,6 @@
+{
+  "name": "the-eighth-wonder",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.js" }
+}
