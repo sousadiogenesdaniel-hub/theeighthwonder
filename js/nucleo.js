@@ -81,11 +81,13 @@ export const DIZIMO = 0.1;
 export const entradas = (db, ym) => lista(db, "entrada").filter(e => cicloDe(e.data) === ym);
 export const recebido = (db, ym) => entradas(db, ym).reduce((n, e) => n + e.valor, 0);
 export const minimoDoacao = (db, ym) => Math.ceil(entradas(db, ym).reduce((n, e) => n + (e.doa ? e.valor : 0), 0) * DIZIMO);
-export const doado = (db, ym) => lista(db, "lanc").filter(l => l.cat === "cat-doacao" && (l.ref || cicloDe(l.data)) === ym).reduce((n, l) => n + l.valor, 0);
+export const alvoDoacao = (db, ym) => Math.max(minimoDoacao(db, ym), plano(db, ym)?.limites["cat-doacao"] || 0);
+const cicloLanc = l => l.ref || cicloDe(l.data); // ref: doação ou conta de um mês paga em outro
+export const doado = (db, ym) => lista(db, "lanc").filter(l => l.cat === "cat-doacao" && cicloLanc(l) === ym).reduce((n, l) => n + l.valor, 0);
 // Doações que faltam, do ciclo mais antigo ao atual: não somem na virada do mês.
 export function doacoesPendentes(db, atual) {
   const cs = [...new Set(lista(db, "entrada").map(e => cicloDe(e.data)))].filter(c => c <= atual).sort();
-  return cs.map(ym => ({ ym, falta: Math.max(minimoDoacao(db, ym), plano(db, ym)?.limites["cat-doacao"] || 0) - doado(db, ym) })).filter(x => x.falta > 0);
+  return cs.map(ym => ({ ym, falta: alvoDoacao(db, ym) - doado(db, ym) })).filter(x => x.falta > 0);
 }
 
 // ---- dívidas e parcelas -----------------------------------------------------------------------
@@ -102,13 +104,50 @@ export const saldoDivida = (d, ym) => { if (d.quitada) return 0; const i = Math.
 export const ultimaParcela = d => addMes(d.inicio, d.n - 1);
 export function dividir(total, n) { const v = Math.floor(total / n); return { valor: v, primeira: total - v * (n - 1) }; }
 
+// ---- pagamentos do mês --------------------------------------------------------------------------
+// conta {nome, cat, valor, inicio, fim?}: volta desmarcada todo mês. cat "cat-doacao": valor é a porcentagem (em centésimos)
+// da doação do mês. cat "fatura": o check só marca que foi paga, porque cada compra já contou no dia em que foi registrada.
+// ajuste "aj-mês-conta" {valor} ou {pula}: vale só naquele mês.
+// O check grava "pg-mês-id". O id é fixo para que dois aparelhos marcando a mesma conta não a dupliquem.
+export const pgId = (ym, id) => `pg-${ym}-${id}`, ajId = (ym, id) => `aj-${ym}-${id}`;
+export const vivo = (db, id) => db[id] && !db[id].del ? db[id] : null;
+export const valorConta = (db, c, ym) => vivo(db, ajId(ym, c.id))?.valor ?? c.valor;
+export const contasDe = (db, ym) => lista(db, "conta").filter(c => c.inicio <= ym && (!c.fim || ym <= c.fim) && !vivo(db, ajId(ym, c.id))?.pula).sort((a, b) => a.c - b.c || (a.id < b.id ? -1 : 1));
+const noCartao = d => !!(d.compra || d.cartao);
+export const parcelaPaga = (db, d, ym) => !!d.quitada || !!vivo(db, pgId(ym, d.id));
+// Devolve as linhas da lista e quanto da doação ainda está sem destino. fixo: o check não pode ser mexido.
+export function pagamentos(db, ym) {
+  const cs = contasDe(db, ym), ds = cs.filter(c => c.cat === "cat-doacao"), alvo = alvoDoacao(db, ym), soma = v => v.reduce((n, x) => n + x, 0);
+  const pct = ds.map(c => valorConta(db, c, ym)), partes = pct.map(p => Math.round(alvo * p / 10000));
+  if (soma(pct) === 10000) partes[partes.length - 1] += alvo - soma(partes); // o arredondamento não deixa centavo pendente
+  let resto = Math.max(0, alvo - doado(db, ym));
+  const doa = ds.map((c, i) => {
+    const l = { id: c.id, k: "conta", tipo: "doacao", nome: c.nome, cat: c.cat, pct: pct[i] }, p = vivo(db, pgId(ym, c.id));
+    if (p) return { ...l, valor: p.valor, pago: true, fixo: false };
+    const v = Math.min(partes[i], resto); resto -= v;
+    return { ...l, valor: v || partes[i], pago: alvo > 0 && !v, fixo: !v }; // sem v: já foi doado por fora, ou o salário ainda não entrou
+  });
+  const contas = cs.filter(c => c.cat !== "cat-doacao").map(c => { const p = vivo(db, pgId(ym, c.id)); return { id: c.id, k: "conta", tipo: c.cat === "fatura" ? "fatura" : "conta", nome: c.nome, cat: c.cat, valor: p?.valor ?? valorConta(db, c, ym), pago: !!p, fixo: false }; });
+  const dividas = parcelasDo(db, ym).filter(x => !noCartao(x.d)).map(({ d, faltam, valor }) => ({ id: d.id, k: "divida", tipo: "divida", nome: d.nome, valor, faltam, n: d.n, pago: parcelaPaga(db, d, ym), fixo: !!d.quitada }));
+  return { linhas: [...doa, ...contas.filter(c => c.tipo === "conta"), ...dividas, ...contas.filter(c => c.tipo === "fatura")], semDestino: resto };
+}
+export function aPagar(db, ym) {
+  const { linhas, semDestino } = pagamentos(db, ym), s = f => linhas.filter(x => !x.pago && f(x)).reduce((n, x) => n + x.valor, 0);
+  return { contas: s(x => x.tipo !== "fatura"), fatura: s(x => x.tipo === "fatura"), semDestino };
+}
+// Sem plano no mês não há limite de onde separar.
+export const reservado = (db, cat, ym) => !plano(db, ym) ? 0 : pagamentos(db, ym).linhas.filter(x => x.tipo === "conta" && !x.pago && x.cat === cat.id).reduce((n, x) => n + x.valor, 0);
+export const contasNaCategoria = (db, id, ym) => contasDe(db, ym).filter(c => c.cat === id).reduce((n, c) => n + valorConta(db, c, ym), 0);
+
 // ---- limites ----------------------------------------------------------------------------------
 export const limite = (db, cat, ym) => cat.tipo === "dividas" ? comprometido(db, ym) : plano(db, ym)?.limites[cat.id] || 0;
 export function gasto(db, cat, ym) {
-  if (cat.tipo === "dividas") return comprometido(db, ym);
+  if (cat.tipo === "dividas") return parcelasDo(db, ym).filter(x => noCartao(x.d) || parcelaPaga(db, x.d, ym)).reduce((n, x) => n + x.valor, 0);
   if (cat.tipo === "doacao") return doado(db, ym);
-  return lista(db, "lanc").filter(l => l.cat === cat.id && cicloDe(l.data) === ym).reduce((n, l) => n + l.valor, 0);
+  return lista(db, "lanc").filter(l => l.cat === cat.id && cicloLanc(l) === ym).reduce((n, l) => n + l.valor, 0);
 }
+// O que dá para gastar de verdade: as contas ainda não pagas da categoria já ficam separadas.
+export const livre = (db, cat, ym) => limite(db, cat, ym) - gasto(db, cat, ym) - reservado(db, cat, ym);
 export const lancDo = (db, ym) => lista(db, "lanc").filter(l => cicloDe(l.data) === ym).sort((a, b) => a.data === b.data ? b.c - a.c : a.data < b.data ? 1 : -1);
 export const basePlano = (db, ym) => { const p = plano(db, ym); return p?.parcial ? p.disponivel + entradas(db, ym).reduce((n, e) => n + (e.id === "sal-" + ym || e.c < p.c ? 0 : e.valor), 0) : recebido(db, ym); };
 export const diasRestantes = (hoje, ym) => Math.max(1, difDias(hoje, intervalo(ym).prox));

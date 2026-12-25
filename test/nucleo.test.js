@@ -82,3 +82,54 @@ test("primeiro mês pela metade: a base é o que sobrou, mais o que entrar depoi
   const db = mapa(sal("2026-12", 600000), { id: "plano-2026-12", k: "plano", limites: {}, parcial: true, disponivel: 150000, desde: "2026-12-24", c: 10 }, { id: "x", k: "entrada", data: "2026-12-28", valor: 20000, doa: true, c: 20 });
   assert.equal(N.basePlano(db, "2026-12"), 170000);
 });
+// ---- pagamentos do mês
+const conta = (id, cat, valor, o = {}) => ({ id, k: "conta", nome: id, cat, valor, inicio: "2027-01", ...o });
+const pgto = (ym, id, valor, cat, data) => lanc(N.pgId(ym, id), data, valor, cat, { ref: ym, conta: id });
+const linha = (db, ym, id) => N.pagamentos(db, ym).linhas.find(l => l.id === id);
+test("conta fixa volta desmarcada todo mês e fica reservada até o check", () => {
+  const db = mapa({ id: "plano-2027-01", k: "plano", limites: { "cat-casa": 30000 } }, conta("net", "cat-casa", 10000), conta("uma", "cat-casa", 5000, { fim: "2027-01" }));
+  const casa = db["cat-casa"];
+  assert.equal(N.livre(db, casa, "2027-01"), 15000); assert.equal(N.aPagar(db, "2027-01").contas, 15000);
+  db.p = pgto("2027-01", "net", 10000, "casa", "2027-01-05"); db[db.p.id] = db.p; delete db.p;
+  assert.equal(linha(db, "2027-01", "net").pago, true); assert.equal(N.livre(db, casa, "2027-01"), 15000); assert.equal(N.aPagar(db, "2027-01").contas, 5000);
+  assert.equal(linha(db, "2027-02", "net").pago, false); assert.equal(linha(db, "2027-02", "uma"), undefined); assert.equal(linha(db, "2026-12", "net"), undefined);
+});
+test("valor só daquele mês, mês pulado e conta paga com atraso", () => {
+  const db = mapa(conta("bus", "cat-transporte", 20000), { id: "aj-2027-02-bus", k: "ajuste", valor: 60000 }, { id: "aj-2027-03-bus", k: "ajuste", pula: true });
+  assert.deepEqual(["2027-01", "2027-02", "2027-03", "2027-04"].map(m => linha(db, m, "bus")?.valor), [20000, 60000, undefined, 20000]);
+  const p = pgto("2027-01", "bus", 20000, "transporte", "2027-02-10"); db[p.id] = p;
+  assert.equal(N.gasto(db, db["cat-transporte"], "2027-01"), 20000); assert.equal(N.gasto(db, db["cat-transporte"], "2027-02"), 0);
+});
+test("fatura: o check não desconta de novo", () => {
+  const db = mapa(conta("cartao", "fatura", 80000), lanc("a", "2027-01-06", 5000, "lanchonete")), soma = () => N.cats(db).reduce((n, c) => n + N.gasto(db, c, "2027-01"), 0);
+  assert.equal(soma(), 5000); assert.deepEqual(N.aPagar(db, "2027-01"), { contas: 0, fatura: 80000, semDestino: 0 });
+  db[N.pgId("2027-01", "cartao")] = { id: N.pgId("2027-01", "cartao"), k: "pago" };
+  assert.equal(soma(), 5000); assert.equal(N.aPagar(db, "2027-01").fatura, 0);
+});
+test("parcela: entra sozinha, conta como paga só com o check; as do cartão ficam na fatura", () => {
+  const db = mapa({ id: "d1", k: "divida", nome: "Curso", valor: 25000, n: 2, inicio: "2027-01" }, { id: "d2", k: "divida", nome: "Tênis", valor: 10000, n: 3, inicio: "2026-12", compra: true }, { id: "d3", k: "divida", nome: "Mesa", valor: 3000, n: 3, inicio: "2027-01", cartao: true });
+  const c = db["cat-dividas"];
+  assert.deepEqual(N.pagamentos(db, "2027-01").linhas.map(l => l.id), ["d1"]); assert.equal(N.comprometido(db, "2027-01"), 38000); assert.equal(N.gasto(db, c, "2027-01"), 13000);
+  db[N.pgId("2027-01", "d1")] = { id: "x", k: "pago" };
+  assert.equal(N.gasto(db, c, "2027-01"), 38000); assert.equal(linha(db, "2027-02", "d1").pago, false);
+});
+test("doação dividida: fecha no centavo, aceita doação por fora e o que sobra fica pendente", () => {
+  const db = mapa(sal("2027-01", 600035), conta("a", "cat-doacao", 5000), conta("b", "cat-doacao", 2000), conta("c", "cat-doacao", 2000), conta("d", "cat-doacao", 1000));
+  const alvo = N.minimoDoacao(db, "2027-01"), v = () => N.pagamentos(db, "2027-01").linhas.map(l => l.valor), soma = xs => xs.reduce((n, x) => n + x, 0);
+  assert.equal(alvo, 60004); assert.equal(soma(v()), alvo); assert.equal(N.pagamentos(db, "2027-01").semDestino, 0);
+  for (const l of N.pagamentos(db, "2027-01").linhas) { const p = pgto("2027-01", l.id, l.valor, "doacao", "2027-01-05"); db[p.id] = p; }
+  assert.deepEqual(N.doacoesPendentes(db, "2027-01"), []); assert.equal(N.aPagar(db, "2027-01").contas, 0);
+  db.e = { id: "e", k: "entrada", data: "2027-01-10", valor: 100000, doa: true, u: 1 }; // entrou mais dinheiro depois
+  assert.equal(N.pagamentos(db, "2027-01").semDestino, 10000);
+  // sem salário ainda: não dá para marcar
+  assert.ok(N.pagamentos(db, "2027-02").linhas.every(l => l.fixo && !l.pago));
+  // doou tudo por fora: os destinos aparecem como feitos
+  const db2 = mapa(sal("2027-01", 600000), conta("a", "cat-doacao", 5000), lanc("z", "2027-01-05", 60000, "doacao", { ref: "2027-01" }));
+  assert.equal(linha(db2, "2027-01", "a").pago, true); assert.equal(linha(db2, "2027-01", "a").fixo, true);
+  // só metade tem destino
+  const db3 = mapa(sal("2027-01", 600000), conta("a", "cat-doacao", 5000)); assert.deepEqual(N.aPagar(db3, "2027-01"), { contas: 30000, fatura: 0, semDestino: 30000 });
+});
+test("os dois aparelhos marcam a mesma conta: ela conta uma vez só", () => {
+  const db = mapa(conta("net", "cat-casa", 10000)), p = pgto("2027-01", "net", 10000, "casa", "2027-01-05"), a = { ...db, [p.id]: { ...p, u: 5 } }, b = { ...db, [p.id]: { ...p, data: "2027-01-06", u: 6 } };
+  assert.equal(N.gasto(N.juntar(a, b), db["cat-casa"], "2027-01"), 10000);
+});

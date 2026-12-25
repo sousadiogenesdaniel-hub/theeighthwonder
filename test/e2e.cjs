@@ -76,6 +76,29 @@ async function github(rota) {
   await j.click("text=Planejar janeiro"); await j.fill("#p-sal", "6000"); await j.locator("#p-sal").blur(); await j.waitForFunction(() => document.querySelector("#lim-cat-doacao").value === "600"); assert.ok(await j.locator('[data-v="cat-doacao|-1"]').isDisabled()); await tem(j, /R\$ 283,33/);
   await j.fill("#lim-cat-doacao", "100"); await j.locator("#lim-cat-doacao").blur(); await j.waitForFunction(() => document.querySelector("#lim-cat-doacao").value === "600"); await foto(j, "16-plano-janeiro");
   await j.fill("#lim-cat-casa", "5116,67"); await j.click("text=Confirmar o plano de janeiro"); await j.waitForSelector("text=Falta doar R$ 600 de janeiro".replace("R$ ", "R$\u00a0"));
+  // pagamentos do mês, em janeiro
+  await j.waitForSelector("text=Posso gastar?");
+  const add = async (nome, cat, valor, o = {}) => { await j.click("text=Adicionar conta"); await j.fill("dialog [name=nome]", nome); await j.selectOption("dialog [name=cat]", { label: cat }); await j.fill("dialog [name=valor]", valor); if (o.inicio) await j.selectOption("dialog [name=inicio]", o.inicio); await j.click("dialog >> button:text-is('Adicionar')"); if (!o.erro) await j.waitForFunction(() => !document.querySelector("dialog").open); };
+  const caixa = n => j.locator(`[role=checkbox][aria-label^="${n},"]`), marcado = (n, v) => j.waitForFunction(([n, v]) => document.querySelector(`[role=checkbox][aria-label^="${n},"]`)?.getAttribute("aria-checked") === String(v), [n, v]);
+  await add("Internet", "Casa", "100"); await add("ONG A", "Doação", "50"); await tem(j, /Falta doar R\$ 300 de janeiro/); await add("ONG B", "Doação", "60", { erro: true }); await j.waitForSelector("text=Aqui cabe até 50%."); await foto(j, "17-nova-conta"); await j.fill("dialog [name=valor]", "50"); await j.click("dialog >> button:text-is('Adicionar')");
+  await add("Cartão <i>", "Fatura do cartão", "800"); await add("Academia", "Saúde", "90", { inicio: "2027-02" });
+  await tem(j, /Ainda faltam R\$ 950 e a fatura de R\$ 800\./); await tem(j, /Falta doar R\$ 100 de dezembro/); assert.doesNotMatch(await txt(j), /Falta doar R\$ \d+ de janeiro/); await tem(j, /Casa\n+R\$ 5\.016,67/); await tem(j, /Academia/);
+  await foto(j, "18-pagamentos"); await semRolagem(j, "pagamentos");
+  await caixa("Internet").click(); await marcado("Internet", true); await tem(j, /Ainda faltam R\$ 850 e/); await tem(j, /Casa\n+R\$ 5\.016,67/); await caixa("Internet").click(); await marcado("Internet", false); await tem(j, /Ainda faltam R\$ 950 e/);
+  for (const n of ["Internet", "ONG A", "ONG B", "Curso <b>", "Cartão <i>"]) { await caixa(n).click(); await marcado(n, true); } await tem(j, /Tudo pago\./);
+  // mudar o valor só deste mês atualiza o registro já feito; fevereiro continua igual
+  await j.click(".pg-nome:has-text('Internet') >> nth=0"); await j.fill("dialog [name=valor]", "120"); await j.click("dialog >> button:text-is('Salvar')"); await tem(j, /Casa\n+R\$ 4\.996,67/); await tem(j, /R\$ 120[\s\S]*R\$ 100/); await foto(j, "19-pagos");
+  await j.click('#menu a[href="#mes"]'); await tem(j, /Já saiu\n+R\$ 1\.003,33\n+A pagar e doar\n+R\$ 0\n+Ainda livre\n+R\$ 4\.996,67/); await foto(j, "20-mes-pagos"); await semRolagem(j, "mes com pagamentos");
+  // editar e apagar pelo registro mexe no mesmo check
+  await j.click(".linha:has-text('conta do mês'):has-text('Internet')"); await tem(j, /R\$ 120,00/); await tecla(j, ["x"]); await tecla(j, ["5"]); await j.click("[data-a=salvar]"); await marcado("Internet", true); await tem(j, /R\$ 120,05/);
+  await j.click(".linha:has-text('conta do mês'):has-text('Internet')"); await j.click("text=Apagar este registro"); await marcado("Internet", false);
+  await j.click('#menu a[href="#hoje"]'); await j.click(".pg-nome:has-text('Internet') >> nth=0"); await j.click("text=Pular janeiro"); await j.waitForFunction(() => !document.querySelector('[role=checkbox][aria-label^="Internet,"]')); await j.click("text=Desfazer"); await marcado("Internet", false);
+  await j.setViewportSize({ width: 1280, height: 800 }); await foto(j, "21-hoje-mac-pagamentos"); await semRolagem(j, "pagamentos no mac");
+  // fevereiro: tudo volta desmarcado e a conta esquecida de janeiro continua à vista
+  const [dl2] = await Promise.all([j.waitForEvent("download"), j.evaluate(() => { location.hash = "ajustes"; }).then(() => j.click("text=Baixar backup"))]), arq2 = await dl2.path();
+  const f = await novo({ viewport: { width: 360, height: 740 } }, "2027-02-02T09:00:00"); await f.click("text=Tenho um arquivo de backup"); await f.setInputFiles("[name=arq]", { name: "b.json", mimeType: "application/json", buffer: fs.readFileSync(arq2) }); await f.fill("dialog [name=senha]", "uma frase boa"); await f.click("button:text-is('Restaurar')"); await tem(f, /Ficou de janeiro\n+Internet/); assert.doesNotMatch(await txt(f), /passou/);
+  assert.equal(await f.locator('[role=checkbox][aria-checked="true"]').count(), 0); assert.ok(await f.locator('[aria-label^="ONG A,"]').isDisabled()); await f.locator('[role=checkbox][aria-label^="Internet,"]').first().click(); await f.waitForFunction(() => !/Ficou de janeiro/.test(document.body.innerText)); await foto(f, "22-fevereiro"); await semRolagem(f, "fevereiro");
+  await f.click("text=Planejar fevereiro"); await tem(f, /contas do mês: R\$ 90/);
   // sem internet: o app abre e registra
   const o = await novo({ viewport: { width: 390, height: 844 }, serviceWorkers: "allow" }); await o.evaluate(() => navigator.serviceWorker.ready); await o.reload(); await o.waitForFunction(() => navigator.serviceWorker.controller); await o.context().setOffline(true); await o.reload(); await o.waitForSelector("text=Crie sua senha"); assert.ok(await o.evaluate(() => document.fonts.load("16px Archivo").then(f => f.length > 0)));
   assert.deepEqual(erros, []); console.log("e2e ok"); await b.close(); srv.close();
