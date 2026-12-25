@@ -78,6 +78,9 @@ export const iguais = (a, b) => canon(a) === canon(b);
 
 // ---- entradas e doação ------------------------------------------------------------------------
 export const DIZIMO = 0.1;
+// entrada {nome, tipo, valor, data, doa: conta para os 10%}. O salário vem do plano ("sal-mês"); os outros tipos são extras.
+export const TIPOS = { salario: "Salário", decimo: "13º salário", ferias: "Férias", diarias: "Diárias de viagem", outros: "Outros" };
+export const tipoEntrada = e => e.id.startsWith("sal-") ? "salario" : TIPOS[e.tipo] ? e.tipo : "outros";
 export const entradas = (db, ym) => lista(db, "entrada").filter(e => cicloDe(e.data) === ym);
 export const recebido = (db, ym) => entradas(db, ym).reduce((n, e) => n + e.valor, 0);
 export const minimoDoacao = (db, ym) => Math.ceil(entradas(db, ym).reduce((n, e) => n + (e.doa ? e.valor : 0), 0) * DIZIMO);
@@ -149,7 +152,11 @@ export function gasto(db, cat, ym) {
 // O que dá para gastar de verdade: as contas ainda não pagas da categoria já ficam separadas.
 export const livre = (db, cat, ym) => limite(db, cat, ym) - gasto(db, cat, ym) - reservado(db, cat, ym);
 export const lancDo = (db, ym) => lista(db, "lanc").filter(l => cicloDe(l.data) === ym).sort((a, b) => a.data === b.data ? b.c - a.c : a.data < b.data ? 1 : -1);
-export const basePlano = (db, ym) => { const p = plano(db, ym); return p?.parcial ? p.disponivel + entradas(db, ym).reduce((n, e) => n + (e.id === "sal-" + ym || e.c < p.c ? 0 : e.valor), 0) : recebido(db, ym); };
+// No primeiro mês, o que entrou antes do plano já estava no "quanto ainda resta": conta para a doação, mas não soma de novo.
+export const somaNoPlano = (p, e) => !p?.parcial || (!e.id.startsWith("sal-") && (e.data > p.desde || (e.data === p.desde && e.c >= p.c)));
+export const basePlano = (db, ym) => { const p = plano(db, ym); return (p?.parcial ? p.disponivel : 0) + entradas(db, ym).reduce((n, e) => n + (somaNoPlano(p, e) ? e.valor : 0), 0); };
+// contracheque "cc-mês" {bruto, vale, descontos}: só para acompanhar, não mexe em nenhum limite.
+export const contracheque = (db, ym) => { const c = vivo(db, "cc-" + ym); return c && { ...c, liquido: c.bruto + c.vale - c.descontos, pct: c.bruto ? c.descontos / c.bruto : 0 }; };
 export const diasRestantes = (hoje, ym) => Math.max(1, difDias(hoje, intervalo(ym).prox));
 
 export function posso(livre, valor, dias) {

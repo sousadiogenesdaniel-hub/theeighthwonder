@@ -133,3 +133,16 @@ test("os dois aparelhos marcam a mesma conta: ela conta uma vez só", () => {
   const db = mapa(conta("net", "cat-casa", 10000)), p = pgto("2027-01", "net", 10000, "casa", "2027-01-05"), a = { ...db, [p.id]: { ...p, u: 5 } }, b = { ...db, [p.id]: { ...p, data: "2027-01-06", u: 6 } };
   assert.equal(N.gasto(N.juntar(a, b), db["cat-casa"], "2027-01"), 10000);
 });
+test("primeiro mês: entrada de antes do plano conta na doação e não soma de novo; a de depois soma", () => {
+  const e = (id, data, valor, c) => ({ id, k: "entrada", tipo: "decimo", data, valor, doa: true, c });
+  const db = mapa(sal("2026-12", 600000), { id: "plano-2026-12", k: "plano", limites: {}, parcial: true, disponivel: 150000, desde: "2026-12-24", c: 10 }, e("a", "2026-12-18", 100000, 50), e("b", "2026-12-24", 20000, 5), e("d", "2026-12-24", 30000, 50));
+  assert.equal(N.basePlano(db, "2026-12"), 180000); assert.equal(N.minimoDoacao(db, "2026-12"), 75000);
+  assert.equal(N.tipoEntrada(db.a), "decimo"); assert.equal(N.tipoEntrada({ id: "x" }), "outros"); assert.equal(N.tipoEntrada(db["sal-2026-12"]), "salario");
+});
+test("contracheque só acompanha: não muda plano nem doação", () => {
+  const db = mapa(sal("2027-01", 600000)), antes = [N.basePlano(db, "2027-01"), N.minimoDoacao(db, "2027-01")];
+  assert.equal(N.contracheque(db, "2027-01"), null);
+  db["cc-2027-01"] = { id: "cc-2027-01", k: "contracheque", ym: "2027-01", bruto: 750000, vale: 100000, descontos: 250000 };
+  const c = N.contracheque(db, "2027-01"); assert.equal(c.liquido, 600000); assert.equal(Math.round(c.pct * 1000), 333);
+  assert.deepEqual([N.basePlano(db, "2027-01"), N.minimoDoacao(db, "2027-01")], antes);
+});
