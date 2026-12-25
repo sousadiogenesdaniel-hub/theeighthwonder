@@ -1,13 +1,14 @@
 # The Eighth Wonder
 
-App pessoal de finanças que responde a uma pergunta: **posso gastar?** É um site que se instala no celular, funciona sem
+App pessoal de finanças para ter **controle do que está acontecendo com o dinheiro**. É um site que se instala no celular, funciona sem
 internet e não se conecta a nenhum banco.
 
 > Este repositório é público e guarda **só o código**. Nunca coloque aqui extratos, backups nem valores reais.
 
 ## O que já faz
 
-- **Hoje:** quanto ainda cabe em cada categoria até o próximo salário, e por dia.
+- **Início:** a situação do mês (quanto entrou, saiu e ainda resta, dividido em a pagar, a investir e o resto), as contas com check, os gastos do mês, a diversão, o investimento e as dívidas.
+- **Cada categoria do seu jeito:** *conta* (paga ou não paga), *gasto do mês* (quanto usou do planejado) ou *diversão* (quanto resta, por dia, e o "posso gastar?").
 - **Registrar:** valor, categoria e forma de pagamento. Em compra parcelada, a 1ª parcela desconta da categoria; as outras entram em Dívidas e parcelas nos meses seguintes.
 - **Pagamentos do mês:** contas fixas com check, que voltam desmarcadas todo mês. Marcar registra o gasto na categoria; a doação se divide por porcentagem entre os destinos.
 - **Entradas por tipo** (salário, 13º, férias, diárias, outros) e **contracheque** opcional, com bruto, vale e descontos, que calcula o salário líquido do plano.
@@ -21,7 +22,8 @@ internet e não se conecta a nenhum banco.
 - Investir não conta como gasto. Compra no crédito conta na data da compra, não na da fatura.
 - Sugestão do plano, nesta ordem: doação, contas e parcelas, essencial (no máximo 60% do que sobra), e o resto meio a meio entre investimento e extras, com os extras limitados a 20% do salário. A meta 50/20/20/10 é uma referência prática, não uma fórmula provada.
 - A sugestão aprende: a média real dos últimos três meses inteiros substitui aos poucos os pesos iniciais. Dinheiro além do salário vai para o investimento, e 70% das parcelas que acabam também.
-- Categoria que passou do limite pode ser coberta por outra, com um toque na tela Hoje.
+- Categoria que passou do limite pode ser coberta por outra, com um toque na tela Início. Conta ainda não paga nunca é oferecida para cobrir outra.
+- O valor que o plano põe numa categoria do jeito *conta* aparece na lista com check, mesmo sem conta cadastrada. Havendo contas cadastradas nela, aparece só o resto.
 - No primeiro mês, o que entrou antes do plano conta na doação, mas não soma de novo no dinheiro disponível.
 - O contracheque preenche o salário só quando é aberto pela tela do plano. Anotado depois, serve para acompanhar e não muda nada.
 - O plano ainda não confirmado fica guardado como rascunho (`rasc-mês`).

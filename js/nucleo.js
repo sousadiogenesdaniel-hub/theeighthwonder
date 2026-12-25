@@ -57,6 +57,10 @@ export const PADRAO = [
   ["investimento", "Investimento", "investimento"], ["mercado", "Mercado", "gasto"], ["lanchonete", "Lanchonete", "gasto"],
   ["transporte", "Transporte", "gasto"], ["saude", "Saúde", "gasto"], ["diversao", "Diversão", "gasto"], ["imprevistos", "Imprevistos", "gasto"],
 ].map(([id, nome, tipo], ordem) => ({ id: "cat-" + id, k: "cat", nome, tipo, ordem, u: 0 }));
+// Como cada categoria de gasto funciona. conta: paga de uma vez, com check. mes: quanto usou do planejado. livre: quanto resta por dia.
+export const JEITOS = { conta: "Conta", mes: "Gasto do mês", livre: "Diversão" };
+const JEITO = { "cat-casa": "conta", "cat-familia": "conta", "cat-diversao": "livre", "cat-lanchonete": "livre" };
+export const jeito = c => c.tipo !== "gasto" ? null : c.jeito || (c.grupo === "livre" ? "livre" : c.grupo && JEITO[c.id] === "livre" ? "mes" : JEITO[c.id] || "mes"); // c.grupo: versão 5
 export const FIXAS = ["cat-doacao", "cat-dividas", "cat-investimento", "cat-diversao"]; // não podem ser arquivadas
 
 // ---- registros: um mapa id -> registro. Cada um tem k (tipo) e u (quando mudou) ------------------
@@ -126,17 +130,37 @@ export function pagamentos(db, ym) {
   let resto = Math.max(0, alvo - doado(db, ym));
   const doa = ds.map((c, i) => {
     const l = { id: c.id, k: "conta", tipo: "doacao", nome: c.nome, cat: c.cat, pct: pct[i] }, p = vivo(db, pgId(ym, c.id));
-    if (p) return { ...l, valor: p.valor, pago: true, fixo: false };
+    if (p) return { ...l, em: p.data, valor: p.valor, pago: true, fixo: false };
     const v = Math.min(partes[i], resto); resto -= v;
     return { ...l, valor: v || partes[i], pago: alvo > 0 && !v, fixo: !v }; // sem v: já foi doado por fora, ou o salário ainda não entrou
   });
-  const contas = cs.filter(c => c.cat !== "cat-doacao").map(c => { const p = vivo(db, pgId(ym, c.id)); return { id: c.id, k: "conta", tipo: c.cat === "fatura" ? "fatura" : "conta", nome: c.nome, cat: c.cat, valor: p?.valor ?? valorConta(db, c, ym), pago: !!p, fixo: false }; });
-  const dividas = parcelasDo(db, ym).filter(x => !noCartao(x.d)).map(({ d, faltam, valor }) => ({ id: d.id, k: "divida", tipo: "divida", nome: d.nome, valor, faltam, n: d.n, pago: parcelaPaga(db, d, ym), fixo: !!d.quitada }));
-  return { linhas: [...doa, ...contas.filter(c => c.tipo === "conta"), ...dividas, ...contas.filter(c => c.tipo === "fatura")], semDestino: resto };
+  const contas = cs.filter(c => c.cat !== "cat-doacao").map(c => { const p = vivo(db, pgId(ym, c.id)); return { id: c.id, k: "conta", tipo: c.cat === "fatura" ? "fatura" : "conta", nome: c.nome, cat: c.cat, valor: p?.valor ?? valorConta(db, c, ym), em: p?.data, pago: !!p, fixo: false }; });
+  const dividas = parcelasDo(db, ym).filter(x => !noCartao(x.d)).map(({ d, faltam, valor }) => ({ id: d.id, k: "divida", tipo: "divida", nome: d.nome, valor, faltam, n: d.n, em: vivo(db, pgId(ym, d.id))?.data, pago: parcelaPaga(db, d, ym), fixo: !!d.quitada }));
+  // O que o plano separou numa categoria do jeito "conta" também é um pagamento, mesmo sem conta cadastrada.
+  const doPlano = !plano(db, ym) ? [] : cats(db).filter(c => jeito(c) === "conta").flatMap(c => {
+    const suas = contas.filter(x => x.cat === c.id), p = vivo(db, pgId(ym, c.id)), g = gasto(db, c, ym), l = { id: c.id, k: "plano", tipo: "plano", nome: c.nome, cat: c.id, divide: suas.length > 0 };
+    if (p) return [{ ...l, valor: p.valor, em: p.data, pago: true, fixo: false }];
+    const falta = limite(db, c, ym) - g - soma(suas.filter(x => !x.pago).map(x => x.valor)), avulso = g - soma(suas.filter(x => x.pago).map(x => x.valor));
+    return falta > 0 ? [{ ...l, valor: falta, pago: false, fixo: false }] : avulso > 0 ? [{ ...l, valor: avulso, pago: true, fixo: true }] : []; // avulso: registrado sem usar o check
+  });
+  return { linhas: [...doa, ...doPlano, ...contas.filter(c => c.tipo === "conta"), ...dividas, ...contas.filter(c => c.tipo === "fatura")], semDestino: resto };
 }
 export function aPagar(db, ym) {
   const { linhas, semDestino } = pagamentos(db, ym), s = f => linhas.filter(x => !x.pago && f(x)).reduce((n, x) => n + x.valor, 0);
   return { contas: s(x => x.tipo !== "fatura"), fatura: s(x => x.tipo === "fatura"), semDestino };
+}
+// A lista da tela: as linhas acima e, se nem toda a doação tem destino cadastrado, uma linha para o que falta doar.
+export const DOA = "cat-doacao", doacoesSoltas = (db, ym) => lista(db, "lanc").filter(l => l.conta === DOA && l.ref === ym).sort((a, b) => a.id < b.id ? -1 : 1);
+export function contasDoMes(db, ym) {
+  const { linhas, semDestino } = pagamentos(db, ym), temDestino = linhas.some(x => x.tipo === "doacao"), ja = doado(db, ym), marcadas = doacoesSoltas(db, ym);
+  const l = { id: DOA, k: "dizimo", tipo: "dizimo", nome: "Doação", cat: DOA, ja, temDestino, minimo: alvoDoacao(db, ym) <= minimoDoacao(db, ym) };
+  return [...(semDestino ? [{ ...l, valor: semDestino, pago: false, fixo: false }] : ja && !temDestino ? [{ ...l, valor: ja, em: marcadas.at(-1)?.data, pago: true, fixo: !marcadas.length }] : []), ...linhas];
+}
+// A situação do mês: o que entrou, o que saiu e para onde vai o que ainda está na mão.
+export function resumo(db, ym) {
+  const inv = db["cat-investimento"], base = basePlano(db, ym), saiu = lista(db, "cat").reduce((n, c) => n + gasto(db, c, ym), 0), ap = aPagar(db, ym), guardado = emAberto(db, inv, ym);
+  const tenho = base - saiu, pagar = ap.contas - guardado + ap.semDestino, investir = Math.max(0, guardado, limite(db, inv, ym) - gasto(db, inv, ym));
+  return { base, saiu, tenho, pagar, investir, resto: tenho - pagar - investir };
 }
 // Sem plano no mês não há limite de onde separar.
 export const reservado = (db, cat, ym) => plano(db, ym) ? emAberto(db, cat, ym) : 0;
@@ -163,8 +187,7 @@ export const diasRestantes = (hoje, ym) => Math.max(1, difDias(hoje, intervalo(y
 // ---- plano automático ---------------------------------------------------------------------------
 // Meta 50/20/20/10: ponto de partida conhecido (50/30/20) com a doação tirada dos 30. As contas reais vêm antes da meta.
 export const META = { essencial: 0.5, investimento: 0.2, livre: 0.2, doacao: 0.1 };
-const ESSENCIAIS = ["cat-casa", "cat-familia", "cat-mercado", "cat-transporte", "cat-saude", "cat-imprevistos"];
-export const grupo = c => c.tipo !== "gasto" ? null : c.grupo || (ESSENCIAIS.includes(c.id) ? "essencial" : "livre");
+export const grupo = c => { const j = jeito(c); return j && (j === "livre" ? "livre" : "essencial"); };
 const PESO = { "cat-mercado": 0.07, "cat-transporte": 0.04, "cat-saude": 0.02, "cat-imprevistos": 0.04 }; // parte do salário, enquanto não há histórico
 const PESO_LIVRE = { "cat-diversao": 0.6, "cat-lanchonete": 0.4 };
 const INV = "cat-investimento", cinco = v => Math.floor(Math.max(0, v) / 500) * 500; // de 5 em 5 reais
@@ -208,7 +231,8 @@ export function acertar(db, ym, lim, falta, menos) {
 // De onde tirar para cobrir uma categoria que passou: primeiro outro extra, depois imprevistos, o resto do essencial e, por último, o investimento.
 export function fontes(db, id, ym) {
   const falta = -livre(db, db[id], ym), ordem = c => grupo(c) === "livre" ? 0 : c.id === "cat-imprevistos" ? 1 : grupo(c) ? 2 : 3;
-  const v = cats(db).filter(c => c.id !== id && (c.tipo === "gasto" || c.id === INV)).map(c => ({ c, tem: livre(db, c, ym) })).filter(x => x.tem > 0).sort((a, b) => ordem(a.c) - ordem(b.c) || b.tem - a.tem);
+  const preso = Object.fromEntries(pagamentos(db, ym).linhas.filter(x => x.tipo === "plano" && !x.pago).map(x => [x.cat, x.valor])); // conta que ainda vai ser paga não cobre outra
+  const v = cats(db).filter(c => c.id !== id && (c.tipo === "gasto" || c.id === INV)).map(c => ({ c, tem: livre(db, c, ym) - (preso[c.id] || 0) })).filter(x => x.tem > 0).sort((a, b) => ordem(a.c) - ordem(b.c) || b.tem - a.tem);
   const bastam = v.filter(x => x.tem >= falta);
   return (bastam.length ? bastam.slice(0, 2) : v.sort((a, b) => b.tem - a.tem).slice(0, 1)).map(x => ({ c: x.c, valor: Math.min(falta, x.tem) }));
 }

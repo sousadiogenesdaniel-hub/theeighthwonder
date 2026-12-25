@@ -89,9 +89,9 @@ const linha = (db, ym, id) => N.pagamentos(db, ym).linhas.find(l => l.id === id)
 test("conta fixa volta desmarcada todo mês e fica reservada até o check", () => {
   const db = mapa({ id: "plano-2027-01", k: "plano", limites: { "cat-casa": 30000 } }, conta("net", "cat-casa", 10000), conta("uma", "cat-casa", 5000, { fim: "2027-01" }));
   const casa = db["cat-casa"];
-  assert.equal(N.livre(db, casa, "2027-01"), 15000); assert.equal(N.aPagar(db, "2027-01").contas, 15000);
+  assert.equal(N.livre(db, casa, "2027-01"), 15000); assert.equal(N.aPagar(db, "2027-01").contas, 30000); // 15000 das contas e 15000 que o plano pôs em Casa
   db.p = pgto("2027-01", "net", 10000, "casa", "2027-01-05"); db[db.p.id] = db.p; delete db.p;
-  assert.equal(linha(db, "2027-01", "net").pago, true); assert.equal(N.livre(db, casa, "2027-01"), 15000); assert.equal(N.aPagar(db, "2027-01").contas, 5000);
+  assert.equal(linha(db, "2027-01", "net").pago, true); assert.equal(N.livre(db, casa, "2027-01"), 15000); assert.equal(N.aPagar(db, "2027-01").contas, 20000);
   assert.equal(linha(db, "2027-02", "net").pago, false); assert.equal(linha(db, "2027-02", "uma"), undefined); assert.equal(linha(db, "2026-12", "net"), undefined);
 });
 test("valor só daquele mês, mês pulado e conta paga com atraso", () => {
@@ -194,4 +194,31 @@ test("acertar a conta do plano e cobrir uma categoria que passou", () => {
   assert.equal(N.acertar(db, "2027-01", lim, 1000)["cat-investimento"], 41000);
   const r = N.acertar(db, "2027-01", lim, -10000, "cat-lanchonete"); assert.equal(r["cat-diversao"], 45000); assert.equal(r["cat-investimento"], 35000); assert.equal(r["cat-lanchonete"], 30000); assert.equal(r["cat-doacao"], 60000);
   assert.deepEqual(N.fontes(db, "cat-lanchonete", "2027-01").map(f => [f.c.id, f.valor]), [["cat-diversao", 4000], ["cat-mercado", 4000]]);
+});
+
+test("cada categoria tem o seu jeito", () => {
+  const j = id => N.jeito(mapa()["cat-" + id]);
+  assert.deepEqual(["casa", "familia", "mercado", "saude", "diversao", "lanchonete", "doacao"].map(j), ["conta", "conta", "mes", "mes", "livre", "livre", null]);
+  const c = o => N.jeito({ id: "cat-x", tipo: "gasto", ...o });
+  assert.deepEqual([c({}), c({ grupo: "livre" }), c({ grupo: "essencial" }), c({ jeito: "conta", grupo: "livre" }), c({ id: "cat-casa", grupo: "essencial" }), c({ id: "cat-lanchonete", grupo: "essencial" })], ["mes", "livre", "mes", "conta", "conta", "mes"]);
+  assert.equal(N.grupo({ id: "x", tipo: "gasto", jeito: "conta" }), "essencial");
+});
+test("o que o plano pôs em Casa vira um pagamento com check", () => {
+  const ym = "2027-01", db = mapa(sal(ym, 600000), { id: "plano-" + ym, k: "plano", limites: { "cat-casa": 100000, "cat-mercado": 50000 } }), casa = () => N.pagamentos(db, ym).linhas.find(x => x.id === "cat-casa"), põe = l => { db[l.id] = { u: 1, c: 1, ...l }; };
+  assert.deepEqual([casa().valor, casa().pago], [100000, false]); assert.deepEqual(N.fontes({ ...db, m: lanc("m", "2027-01-05", 60000, "mercado") }, "cat-mercado", ym), []); // conta por pagar não cobre ninguém
+  põe(lanc("a", "2027-01-05", 40000, "casa")); assert.deepEqual([casa().valor, casa().pago], [60000, false]); // registrou uma parte sem o check
+  põe(lanc(N.pgId(ym, "cat-casa"), "2027-01-06", 55000, "casa", { conta: "cat-casa", ref: ym })); assert.deepEqual([casa().valor, casa().pago, casa().em], [55000, true, "2027-01-06"]); assert.equal(N.livre(db, db["cat-casa"], ym), 5000);
+  delete db[N.pgId(ym, "cat-casa")]; põe(lanc("b", "2027-01-07", 60000, "casa")); assert.deepEqual([casa().valor, casa().pago, casa().fixo], [100000, true, true]);
+  assert.equal(N.pagamentos(db, "2027-02").linhas.length, 0); // sem plano, nada a cobrar
+});
+test("a linha da doação aparece, some do pendente e volta se entrar mais dinheiro", () => {
+  const ym = "2027-01", db = mapa(sal(ym, 600000)), l = () => N.contasDoMes(db, ym)[0];
+  assert.deepEqual([l().valor, l().pago, l().minimo], [60000, false, true]);
+  const d = lanc(N.pgId(ym, "cat-doacao"), "2027-01-05", 60000, "doacao", { conta: "cat-doacao", ref: ym }); db[d.id] = d; assert.deepEqual([l().valor, l().pago, l().fixo], [60000, true, false]);
+  db.e = { id: "e", k: "entrada", data: "2027-01-10", valor: 100000, doa: true, c: 1 }; assert.deepEqual([l().valor, l().pago, l().ja], [10000, false, 60000]);
+});
+test("a situação do mês fecha: o que tenho é igual a pagar, investir e o resto", () => {
+  const ym = "2027-01", db = mapa(sal(ym, 600000), { id: "plano-" + ym, k: "plano", limites: { "cat-doacao": 60000, "cat-casa": 150000, "cat-investimento": 180000, "cat-mercado": 100000, "cat-diversao": 110000 } }, lanc("a", "2027-01-05", 30000, "mercado"), lanc("b", "2027-01-05", 80000, "investimento"), { id: "ap", k: "conta", nome: "Fundo", cat: "cat-investimento", valor: 50000, inicio: ym, c: 1 });
+  assert.deepEqual(N.resumo(db, ym), { base: 600000, saiu: 110000, tenho: 490000, pagar: 210000, investir: 100000, resto: 180000 });
+  assert.equal(N.livre(db, db["cat-mercado"], ym) + N.livre(db, db["cat-diversao"], ym), 180000);
 });
