@@ -10,7 +10,7 @@ internet e não se conecta a nenhum banco.
 - **Hoje:** quanto ainda cabe em cada categoria até o próximo salário, e por dia.
 - **Registrar:** valor, categoria e forma de pagamento. Em compra parcelada, a 1ª parcela desconta da categoria; as outras entram em Dívidas e parcelas nos meses seguintes.
 - **Pagamentos do mês:** contas fixas com check, que voltam desmarcadas todo mês. Marcar registra o gasto na categoria; a doação se divide por porcentagem entre os destinos.
-- **Entradas por tipo** (salário, 13º, férias, diárias, outros) e **contracheque** opcional, com bruto, vale e descontos.
+- **Entradas por tipo** (salário, 13º, férias, diárias, outros) e **contracheque** opcional, com bruto, vale e descontos, que calcula o salário líquido do plano.
 - **Plano:** cada real do salário ganha um destino. A Doação tem mínimo de 10% do líquido e, se não for feita, continua pendente nos meses seguintes.
 - **Dívidas e parcelas**, **Mês**, **Categorias** e **Ouro** (premia a disciplina, nunca a compra).
 - **Dois aparelhos:** sincroniza por um repositório privado do próprio dono, com tudo criptografado antes de sair do aparelho.
@@ -20,7 +20,8 @@ internet e não se conecta a nenhum banco.
 - O mês do app é o **ciclo do salário**: do 1º dia útil até a véspera do próximo. Uma compra em 2 de janeiro, antes do salário, ainda é de dezembro.
 - Investir não conta como gasto. Compra no crédito conta na data da compra, não na da fatura.
 - No primeiro mês, o que entrou antes do plano conta na doação, mas não soma de novo no dinheiro disponível.
-- O contracheque é só para acompanhar: não muda plano, limite nem doação.
+- O contracheque preenche o salário só quando é aberto pela tela do plano. Anotado depois, serve para acompanhar e não muda nada.
+- O plano ainda não confirmado fica guardado como rascunho (`rasc-mês`).
 - Uma conta fixa ainda não paga já fica separada do limite da categoria, para o "posso gastar?" não contar com esse dinheiro.
 - O check da fatura do cartão só marca que ela foi paga: as compras já contaram no dia em que foram registradas. Parcelas do cartão não aparecem separadas na lista.
 - Uma conta ou doação paga com atraso continua valendo para o mês dela (`ref`).

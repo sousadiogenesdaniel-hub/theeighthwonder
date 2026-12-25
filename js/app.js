@@ -192,16 +192,19 @@ function jEntrada(id) {
     <label class="marca"><input type="checkbox" name="doa" ${!e || e.doa ? "checked" : ""}><span><b>Conta para os 10% de doação</b></span></label><p class="erro"></p><button class="bt">${e ? "Salvar" : "Registrar entrada"}</button>${e ? bt("apagarEntrada", "Apagar", "bt perigo", e.id) : ""}${bt("fechar", "Cancelar", "bt oco")}</form>`);
 }
 const porCento = x => (x * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
-function contrachequeHtml(ym) {
-  const c = N.contracheque(db(), ym); if (!c) return bt("contracheque", "Anotar o contracheque", "linkb", ym);
-  const sal = N.vivo(db(), "sal-" + ym)?.valor, dif = sal ? c.liquido - sal : 0;
+function contrachequeHtml(ym, convite = "Anotar o contracheque") {
+  const c = N.contracheque(db(), ym); if (!c) return bt("contracheque", convite, "linkb", ym);
+  const sal = ui.rasc?.ym === ym ? ui.rasc.sal : N.vivo(db(), "sal-" + ym)?.valor, dif = sal ? c.liquido - sal : 0;
   return bt("contracheque", `<span><b>Contracheque</b><small>Bruto ${brl(c.bruto)}${c.vale ? `, vale ${brl(c.vale)}` : ""}, descontos ${brl(c.descontos)} (${porCento(c.pct)} do bruto)${dif ? `. Líquido ${brl(c.liquido)}: ${brl(dif)} ${dif > 0 ? "a mais" : "a menos"} que o salário anotado` : ""}</small></span><span class="linkb" style="line-height:44px">Mudar</span>`, "linha", ym);
 }
+const liquidoHtml = v => { const n = (v?.bruto || 0) + (v?.vale || 0) - (v?.ir || 0) - (v?.prev || 0) - (v?.outros || 0); return `Líquido, o que cai na conta: <strong>${n < 0 ? "−" : ""}${brl(n)}</strong>`; };
+const lerCc = f => Object.fromEntries(["bruto", "vale", "ir", "prev", "outros"].map(k => [k, N.lerValor(f[k])]));
 function jContracheque(ym) {
-  const c = N.contracheque(db(), ym), ant = c ? null : N.lista(db(), "contracheque").filter(x => x.ym < ym).sort((a, b) => a.ym < b.ym ? 1 : -1)[0], v = c || ant, campo = (n, t, req = "") => `<label class="campo">${t}<input name="${n}" ${req} inputmode="decimal" autocomplete="off" placeholder="0,00" value="${v?.[n] ? reais(v[n]) : ""}"></label>`;
-  abrir(`<form class="pilha" data-f="contracheque"><h2>Contracheque pago em ${N.nomeMes(ym)}</h2><p>É opcional e só serve para acompanhar: não muda quanto você pode gastar.</p>${ant ? `<p class="cartao">Copiei os valores de ${N.nomeMes(ant.ym)}. Confira antes de salvar.</p>` : ""}<input type="hidden" name="ym" value="${ym}">
-    ${campo("bruto", "Bruto, sem o vale-refeição", "required")}${campo("vale", "Vale-refeição")}${campo("descontos", "Descontos (imposto, previdência e outros)")}
-    <p class="erro"></p><button class="bt">Salvar</button>${c ? bt("apagarContracheque", "Apagar", "bt perigo", ym) : ""}${bt("fechar", "Cancelar", "bt oco")}</form>`);
+  const c = N.contracheque(db(), ym), ant = c ? null : N.lista(db(), "contracheque").filter(x => x.ym < ym).sort((a, b) => a.ym < b.ym ? 1 : -1)[0], v0 = c || ant, v = v0 && { ...v0, outros: v0.descontos - (v0.ir || 0) - (v0.prev || 0) }, noPlano = ui.rasc?.ym === ym, campo = (n, t, req = "") => `<label class="campo">${t}<input name="${n}" ${req} inputmode="decimal" autocomplete="off" placeholder="0,00" value="${v?.[n] ? reais(v[n]) : ""}"></label>`;
+  abrir(`<form class="pilha" data-f="contracheque"><h2>Contracheque pago em ${N.nomeMes(ym)}</h2><p>${noPlano ? "Copie os valores do contracheque: o app calcula o salário líquido." : "Só serve para acompanhar: não muda quanto você pode gastar."} Deixe o 13º de fora, ele é anotado à parte.</p>${ant ? `<p class="cartao">Copiei os valores de ${N.nomeMes(ant.ym)}. Confira antes de salvar.</p>` : ""}<input type="hidden" name="ym" value="${ym}">
+    <div class="dupla">${campo("bruto", "Bruto, sem o vale", "required")}${campo("vale", "Vale-refeição")}</div><p class="suave">Se o vale vem num cartão separado, deixe vazio.</p>
+    <div class="dupla">${campo("ir", "Imposto de renda")}${campo("prev", "Previdência")}</div>${campo("outros", "Outros descontos")}
+    <p class="cartao" id="cc-liquido" aria-live="polite">${liquidoHtml(v)}</p><p class="erro"></p><button class="bt">${noPlano ? "Usar no plano" : "Salvar"}</button>${c ? bt("apagarContracheque", "Apagar", "bt perigo", ym) : ""}${bt("fechar", "Cancelar", "bt oco")}</form>`);
 }
 
 // ---- plano ------------------------------------------------------------------------------------
@@ -212,12 +215,21 @@ function rascunho(ym) {
   r.disp = p?.disponivel || 0;
   if (!p) {
     const ant = N.lista(db(), "plano").filter(x => x.ym < ym && !x.parcial).sort((a, b) => a.ym < b.ym ? 1 : -1)[0];
+    r.sal ||= N.contracheque(db(), ym)?.liquido || 0;
     if (ant) { r.lim = { ...ant.limites }; r.sal ||= db()["sal-" + ant.ym]?.valor || 0; }
     r.lim["cat-doacao"] = 0;
     if (!r.parcial) for (const c of N.cats(db())) if (c.tipo === "gasto" || c.tipo === "investimento") r.lim[c.id] = Math.max(r.lim[c.id] || 0, N.contasNaCategoria(db(), c.id, ym));
   }
-  subirDoacao(r);
+  const g = !p && N.vivo(db(), "rasc-" + ym);
+  if (g) Object.assign(r, { sal: g.sal, disp: g.disp, lim: { ...g.lim }, tocouDoacao: g.tocouDoacao });
+  else subirDoacao(r);
   return r;
+}
+// Sair do app no meio do plano não pode perder o que já foi preenchido.
+function guardarRascunho() {
+  const r = ui.rasc; if (!r?.novo || !(r.sal || r.disp)) return;
+  const id = "rasc-" + r.ym, n = { sal: r.sal, disp: r.disp, lim: { ...r.lim }, tocouDoacao: !!r.tocouDoacao }, v = N.vivo(db(), id);
+  if (!v || !N.iguais(n, { sal: v.sal, disp: v.disp, lim: v.lim, tocouDoacao: v.tocouDoacao })) por({ id, k: "rascunho", ...n, del: undefined });
 }
 // Dinheiro novo entrou: a doação do plano sobe até o mínimo. No primeiro mês, só até onde há dinheiro sem destino.
 function subirDoacao(r) { const k = contas(r), a = r.lim["cat-doacao"] || 0, mais = Math.min(k.min - a, r.parcial ? Math.max(0, k.falta) : Infinity); if (mais > 0) r.lim["cat-doacao"] = a + mais; }
@@ -235,7 +247,7 @@ function vPlano() {
   return `<div class="topo"><div class="barra" style="justify-content:flex-start">${db().inicio ? `<a class="icone" style="margin-left:-12px" href="#mes" aria-label="Voltar">${svg(I.voltar)}</a>` : ""}<h1 style="font-size:22px">Plano de ${mes}</h1></div>
     <div class="grande" id="p-base" style="font-size:46px;margin-top:4px">${brl(k.base)}</div><p>${r.parcial ? `Divida só o que ainda resta até o próximo salário, em ${N.diaMes(prox)}.` : "Cada real ganha um destino antes de virar gasto."}</p>
     <div class="faixa" id="p-faixa" aria-hidden="true">${faixaPlano()}</div></div>
-  <div class="corpo largo pilha"><div class="pilha"><label class="campo">Quanto caiu de salário líquido em ${mes}<input id="p-sal" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${r.sal ? reais(r.sal) : ""}"></label>
+  <div class="corpo largo pilha"><div class="pilha">${db().inicio ? "" : `<p><strong>Este é o primeiro passo.</strong> Quando todo o dinheiro tiver destino, confirme e o app abre na tela Hoje. Pode sair e voltar: o que você preencher fica guardado.</p>`}<label class="campo">Quanto caiu de salário líquido em ${mes}<input id="p-sal" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${r.sal ? reais(r.sal) : ""}"></label>${contrachequeHtml(r.ym, "Calcular pelo contracheque")}
     ${r.parcial ? `<label class="campo">Quanto ainda resta para usar até ${N.diaMes(prox)}<input id="p-disp" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${r.disp ? reais(r.disp) : ""}"></label><p class="suave">Não inclua o que já está investido. O mínimo de doação é calculado sobre o salário inteiro.</p>` : ""}
     ${k.outras.length ? `<div><h2>Entrou além do salário</h2>${k.outras.map(linhaEntrada).join("")}</div>` : ""}${bt("novaEntrada", k.outras.length ? "Anotar outra entrada" : "Recebeu 13º, férias ou diárias?", "linkb")}
     <p class="cartao" id="p-min">${minimoPlano()}</p></div>
@@ -257,7 +269,7 @@ function totaisPlano() {
   const m = $('[data-v="cat-doacao|-1"]'); m.disabled = (ui.rasc.lim["cat-doacao"] || 0) <= k.piso;
 }
 let ultimoResumo = "";
-const mudouEntrada = () => { const r = ui.rasc; if (r) { if (r.novo) ajustaDoacao(r); else subirDoacao(r); } };
+const mudouEntrada = () => { const r = ui.rasc; if (r) { if (r.novo) ajustaDoacao(r); else subirDoacao(r); guardarRascunho(); } };
 function resumoPlano() {
   const r = ui.rasc, k = contas(r), mes = N.nomeMes(r.ym);
   return ultimoResumo = `<p aria-live="polite" class="${k.falta < 0 ? "alerta" : ""}"><strong>${!k.base ? "Comece escrevendo quanto você tem." : k.falta === 0 ? "Todo o dinheiro tem destino." : k.falta > 0 ? `Faltam destinar ${brl(k.falta)}.` : `Passou ${brl(k.falta)}: tire de alguma categoria.`}</strong></p>
@@ -271,6 +283,7 @@ function confirmarPlano() {
   por({ id: "sal-" + r.ym, k: "entrada", nome: "Salário", data: ini, valor: r.sal, doa: true, del: undefined },
     { id: "plano-" + r.ym, k: "plano", ym: r.ym, limites: lim, parcial: r.parcial, disponivel: r.parcial ? r.disp : 0, desde: p?.desde || (r.parcial ? hoje() : ini), del: undefined },
     ...(primeiro ? [{ id: "inicio", k: "inicio", data: hoje() }] : []));
+  if (db()["rasc-" + r.ym]) tirar("rasc-" + r.ym);
   ui.rasc = null; ir("hoje"); avisar(primeiro ? "Plano pronto. Agora é só registrar cada gasto." : `Plano de ${N.nomeMes(r.ym)} salvo.`);
 }
 
@@ -382,7 +395,7 @@ const A = {
   novaEntrada: () => jEntrada(), entrada: jEntrada, contracheque: jContracheque,
   apagarEntrada: id => { const v = copia([id]); tirar(id); fechar(); mudouEntrada(); pintar(); avisar("Entrada apagada.", () => { v(); mudouEntrada(); }); },
   apagarContracheque: ym => { const v = copia(["cc-" + ym]); tirar("cc-" + ym); fechar(); pintar(); avisar("Contracheque apagado.", v); },
-  passo: v => { const [id, s] = v.split("|"), r = ui.rasc, piso = id === "cat-doacao" ? contas(r).piso : 0, a = r.lim[id] || 0; r.lim[id] = Math.max(piso, s === "1" ? (Math.floor(a / 1000) + 1) * 1000 : (Math.ceil(a / 1000) - 1) * 1000); if (id === "cat-doacao") r.tocouDoacao = true; pintar(); },
+  passo: v => { const [id, s] = v.split("|"), r = ui.rasc, piso = id === "cat-doacao" ? contas(r).piso : 0, a = r.lim[id] || 0; r.lim[id] = Math.max(piso, s === "1" ? (Math.floor(a / 1000) + 1) * 1000 : (Math.ceil(a / 1000) - 1) * 1000); if (id === "cat-doacao") r.tocouDoacao = true; guardarRascunho(); pintar(); },
   confirmarPlano, divida: jDivida, pagar, conta: jConta,
   pularConta: v => { const [ym, id] = v.split("|"), aj = N.ajId(ym, id), volta = db()[aj] ? copia([aj]) : () => tirar(aj); por({ id: aj, k: "ajuste", pula: true, del: undefined }); fechar(); pintar(); avisar(`${db()[id].nome}: fora de ${N.nomeMes(ym)}.`, volta); },
   tirarConta: v => { const [ym, id] = v.split("|"), volta = copia([id]); por({ ...db()[id], fim: N.vivo(db(), N.pgId(ym, id)) ? ym : N.addMes(ym, -1) }); fechar(); pintar(); avisar("Conta tirada da lista.", volta); },
@@ -440,8 +453,10 @@ const F = {
     avisar(f.id ? "Entrada salva." : ym !== atual() ? `Entrada anotada em ${N.nomeMes(ym)}.` : !p ? "Entrada anotada." : soma ? "Entrada registrada. Dê um destino a ela no plano." : `Entrada anotada. Já estava no que restava em ${N.diaMes(p.desde)}, então só entra na conta da doação.`);
   },
   contracheque: async f => {
-    const [bruto, vale, descontos] = [f.bruto, f.vale, f.descontos].map(N.lerValor); if (!bruto) return "Escreva o valor bruto."; if (descontos > bruto + vale) return "Os descontos estão maiores que o bruto. Confira os valores.";
-    por({ id: "cc-" + f.ym, k: "contracheque", ym: f.ym, bruto, vale, descontos, del: undefined }); fechar(); pintar(); avisar("Contracheque salvo.");
+    const { bruto, vale, ir, prev, outros } = lerCc(f), descontos = ir + prev + outros, r = ui.rasc?.ym === f.ym ? ui.rasc : null; if (!bruto) return "Escreva o valor bruto."; if (descontos > bruto + vale) return "Os descontos estão maiores que o bruto. Confira os valores.";
+    por({ id: "cc-" + f.ym, k: "contracheque", ym: f.ym, bruto, vale, descontos, ir, prev, del: undefined });
+    if (r) { r.sal = bruto + vale - descontos; ajustaDoacao(r); guardarRascunho(); }
+    fechar(); pintar(); avisar(r ? "Salário calculado pelo contracheque." : "Contracheque salvo.");
   },
   cat: async f => { const nome = f.nome.trim(); if (!nome) return "Escreva um nome."; if (N.cats(db()).some(c => c.id !== f.id && c.nome.toLowerCase() === nome.toLowerCase())) return "Já existe uma categoria com esse nome."; por(f.id ? { ...db()[f.id], nome } : { id: novoId("cat"), k: "cat", nome, tipo: "gasto", ordem: Math.max(...N.lista(db(), "cat").map(c => c.ordem)) + 1 }); fechar(); pintar(); },
 };
@@ -455,6 +470,7 @@ document.addEventListener("input", e => {
   const t = e.target;
   if (t.id === "outro") { ui.valor = N.lerValor(t.value); $("#veredito").innerHTML = vereditoHtml(); $("#arco").setAttribute("stroke-dasharray", arcos()[1]); document.querySelectorAll('[data-a="valor"]').forEach(b => b.setAttribute("aria-pressed", +b.dataset.v === ui.valor)); }
   if (t.id === "reg-desc") ui.reg.desc = t.value;
+  if (t.form?.dataset.f === "contracheque") $("#cc-liquido").innerHTML = liquidoHtml(lerCc(Object.fromEntries(new FormData(t.form))));
   if (ui.rasc && (t.dataset.lim || t.id === "p-sal" || t.id === "p-disp")) { const v = N.lerValor(t.value), r = ui.rasc; if (t.dataset.lim) r.lim[t.dataset.lim] = v; else { r[t.id === "p-sal" ? "sal" : "disp"] = v; ajustaDoacao(r); } totaisPlano(); }
   if (t.id === "guardei") $('[data-a="guardado"]').disabled = !t.checked;
 });
@@ -463,8 +479,8 @@ document.addEventListener("change", async e => {
   if (t.id === "reg-n") { ui.reg.n = +t.value; pintar(); }
   else if (t.id === "reg-ref") { ui.reg.ref = t.value; pintar(); }
   else if (t.id === "reg-data") { ui.reg.data = t.value && t.value <= hoje() ? t.value : hoje(); ui.reg.auto = !t.value || t.value === hoje(); pintar(); }
-  else if (t.id === "p-sal" || t.id === "p-disp") { r[t.id === "p-sal" ? "sal" : "disp"] = N.lerValor(t.value); ajustaDoacao(r); t.value = r[t.id === "p-sal" ? "sal" : "disp"] ? reais(r[t.id === "p-sal" ? "sal" : "disp"]) : ""; totaisPlano(); }
-  else if (t.dataset.lim) { const id = t.dataset.lim, piso = id === "cat-doacao" ? contas(r).piso : 0, v = N.lerValor(t.value); r.lim[id] = Math.max(piso, v); if (id === "cat-doacao") { r.tocouDoacao = true; if (v < piso) avisar(`A doação não pode ficar abaixo de ${brl(piso)}.`); } t.value = reais(r.lim[id]); totaisPlano(); }
+  else if (t.id === "p-sal" || t.id === "p-disp") { r[t.id === "p-sal" ? "sal" : "disp"] = N.lerValor(t.value); ajustaDoacao(r); t.value = r[t.id === "p-sal" ? "sal" : "disp"] ? reais(r[t.id === "p-sal" ? "sal" : "disp"]) : ""; totaisPlano(); guardarRascunho(); }
+  else if (t.dataset.lim) { const id = t.dataset.lim, piso = id === "cat-doacao" ? contas(r).piso : 0, v = N.lerValor(t.value); r.lim[id] = Math.max(piso, v); if (id === "cat-doacao") { r.tocouDoacao = true; if (v < piso) avisar(`A doação não pode ficar abaixo de ${brl(piso)}.`); } t.value = reais(r.lim[id]); totaisPlano(); guardarRascunho(); }
   else if (t.name === "cat" && t.form?.dataset.f === "conta") { const k = tipoCat(t.value); t.form.querySelector(".rotulo").textContent = rotuloValor(k); t.form.querySelector(".ajuda").textContent = AJUDA[k]; t.form.valor.placeholder = k === "doacao" ? "50" : "0,00"; }
   else if (t.id === "manter") { aberto = t.checked; await B.manterAberto(aberto); }
 });
@@ -478,7 +494,7 @@ document.addEventListener("keydown", e => {
 // ---- partida ----------------------------------------------------------------------------------
 B.aoMudar(() => Y.agendar());
 Y.aoSincronizar(() => pintarComCuidado());
-function voltou() { if (document.visibilityState !== "visible") { if (D.sync) Y.sincronizar(); return; } if (fase || !D.k) return; if (hoje() !== dia) { dia = hoje(); pintarComCuidado(); } Y.sincronizar(); }
+function voltou() { if (document.visibilityState !== "visible") { if (!fase && D.k) guardarRascunho(); if (D.sync) Y.sincronizar(); return; } if (fase || !D.k) return; if (hoje() !== dia) { dia = hoje(); pintarComCuidado(); } Y.sincronizar(); }
 document.addEventListener("visibilitychange", voltou);
 addEventListener("online", () => Y.sincronizar());
 setInterval(() => { if (document.visibilityState === "visible") voltou(); }, 3e5);
