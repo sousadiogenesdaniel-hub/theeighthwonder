@@ -13,18 +13,22 @@ internet e não se conecta a nenhum banco.
 - **Pagamentos do mês:** contas fixas com check, que voltam desmarcadas todo mês. Marcar registra o gasto na categoria; a doação se divide por porcentagem entre os destinos.
 - **Entradas por tipo** (salário, 13º, férias, diárias, outros) e **contracheque** opcional, com bruto, vale e descontos, que calcula o salário líquido do plano.
 - **Plano automático:** algumas perguntas (salário, contas, parcelas) e o app sugere quanto vai para cada categoria; você confirma ou ajusta. Cada real do salário ganha um destino. A Doação tem mínimo de 10% do líquido e, se não for feita, continua pendente nos meses seguintes.
+- **Fatura do cartão:** lê o arquivo OFX ou CSV no próprio aparelho, separa as compras por categoria e lembra da escolha de cada loja. Importar de novo não duplica, e dá para desfazer.
 - **Dívidas e parcelas**, **Mês**, **Categorias** e **Ouro** (premia a disciplina, nunca a compra).
 - **Dois aparelhos:** sincroniza por um repositório privado do próprio dono, com tudo criptografado antes de sair do aparelho.
 
 ## Regras
 
 - O mês do app é o **ciclo do salário**: do 1º dia útil até a véspera do próximo. Uma compra em 2 de janeiro, antes do salário, ainda é de dezembro.
-- Investir não conta como gasto. Compra no crédito conta na data da compra, não na da fatura.
+- Investir não conta como gasto.
+- Compra no crédito conta no mês em que a **fatura é paga**, porque é aquele salário que a paga. Só o ritmo da Diversão segue o dia da compra. Enquanto o vencimento do cartão não é informado (à mão ou pela primeira importação), vale a data da compra.
+- A fatura fecha 7 dias antes do vencimento. De uma parcela 2/6, a 2ª entra na categoria e as outras quatro já ficam previstas nos meses seguintes.
+- O primeiro mês pode contar só o que resta ou o mês inteiro. Importar uma fatura paga antes de começar no app muda para o mês inteiro.
 - Sugestão do plano, nesta ordem: doação, contas e parcelas, essencial (no máximo 60% do que sobra), e o resto meio a meio entre investimento e extras, com os extras limitados a 20% do salário. A meta 50/20/20/10 é uma referência prática, não uma fórmula provada.
 - A sugestão aprende: a média real dos últimos três meses inteiros substitui aos poucos os pesos iniciais. Dinheiro além do salário vai para o investimento, e 70% das parcelas que acabam também.
 - Categoria que passou do limite pode ser coberta por outra, com um toque na tela Início. Conta ainda não paga nunca é oferecida para cobrir outra.
 - O valor que o plano põe numa categoria do jeito *conta* aparece na lista com check, mesmo sem conta cadastrada. Havendo contas cadastradas nela, aparece só o resto.
-- No primeiro mês, o que entrou antes do plano conta na doação, mas não soma de novo no dinheiro disponível.
+- No primeiro mês, contando só o que resta, o que entrou antes do plano conta na doação, mas não soma de novo no dinheiro disponível.
 - O contracheque preenche o salário só quando é aberto pela tela do plano. Anotado depois, serve para acompanhar e não muda nada.
 - O plano ainda não confirmado fica guardado como rascunho (`rasc-mês`).
 - Uma conta fixa ainda não paga já fica separada do limite da categoria, para o "posso gastar?" não contar com esse dinheiro.
@@ -40,16 +44,16 @@ fica no navegador em forma que não pode ser exportada, e quem protege é o bloq
 
 ## Código
 
-Sem build e sem dependências: `js/nucleo.js` (regras do dinheiro), `js/cripto.js`, `js/dados.js` (armazenamento e junção),
+Sem build e sem dependências: `js/nucleo.js` (regras do dinheiro), `js/fatura.js` (leitura da fatura), `js/cripto.js`, `js/dados.js` (armazenamento e junção),
 `js/sync.js` (GitHub), `js/app.js` (telas), `js/fx.js` (ouro), `sw.js` (uso sem internet).
 
-- Testes: `npm test`. No navegador, com o Playwright instalado: `node test/e2e.cjs`.
+- Testes: `npm test`. No navegador, com o Playwright instalado: `node test/e2e.cjs` e `node test/e2e-fatura.cjs`.
 - **Ao publicar qualquer mudança, aumente `VERSAO` em `sw.js`.** Sem isso os aparelhos continuam na versão antiga.
 - Registros nunca são apagados de verdade, só marcados com `del`, para a sincronização não os trazer de volta.
 
 ## Próximas etapas
 
-1. Extratos OFX e fechamento do mês (planejado × anotado × banco).
+1. Extrato da conta em OFX e fechamento do mês (planejado × anotado × banco).
 2. Cupom fiscal pelo QR code.
 3. Metas e simulação de juros compostos.
 4. Envio do ouro para o app O Sistema.
