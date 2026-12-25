@@ -146,3 +146,52 @@ test("contracheque só acompanha: não muda plano nem doação", () => {
   const c = N.contracheque(db, "2027-01"); assert.equal(c.liquido, 600000); assert.equal(Math.round(c.pct * 1000), 333);
   assert.deepEqual([N.basePlano(db, "2027-01"), N.minimoDoacao(db, "2027-01")], antes);
 });
+// ---- plano automático
+const total = (db, ym, lim) => Object.values(lim).reduce((n, v) => n + v, 0) + N.comprometido(db, ym);
+const cheio = (db, o = {}) => N.sugerir(db, "2027-01", { renda: 600000, base: 600000, min: 60000, parcial: false, hoje: "2027-01-04", ...o });
+test("plano automático: contas primeiro, e todo real com destino", () => {
+  const db = mapa(conta("alug", "cat-casa", 150000), conta("net", "cat-casa", 10000), { id: "d1", k: "divida", nome: "Curso", valor: 25000, n: 6, inicio: "2027-01" });
+  const { lim } = cheio(db), a = N.areas(db, lim, "2027-01");
+  assert.equal(total(db, "2027-01", lim), 600000); assert.equal(lim["cat-casa"], 160000); assert.equal(lim["cat-doacao"], 60000); assert.equal(lim["cat-mercado"], 42000);
+  assert.ok(a.livre <= 120000 && a.livre >= 118000, a.livre); assert.ok(a.investimento >= 120000, a.investimento); assert.ok(lim["cat-diversao"] > lim["cat-lanchonete"]);
+});
+test("plano automático: mês apertado ainda deixa algo para investir e curtir", () => {
+  const db = mapa(conta("alug", "cat-casa", 440000)), { lim, apertado } = cheio(db);
+  assert.equal(total(db, "2027-01", lim), 600000); assert.equal(apertado, false); assert.ok(lim["cat-investimento"] >= 19000); assert.ok(lim["cat-diversao"] >= 10000); assert.ok(lim["cat-mercado"] > 0);
+  const db2 = mapa(conta("alug", "cat-casa", 560000)), s = cheio(db2); assert.equal(s.apertado, true); assert.equal(total(db2, "2027-01", s.lim), 620000); assert.equal(s.lim["cat-doacao"], 60000);
+});
+test("plano automático: dinheiro extra não aumenta os gastos, vai para o investimento", () => {
+  const db = mapa(conta("alug", "cat-casa", 100000)), a = cheio(db).lim, b = cheio(db, { base: 900000, min: 90000 }).lim;
+  assert.equal(b["cat-diversao"], a["cat-diversao"]); assert.equal(b["cat-mercado"], a["cat-mercado"]); assert.equal(b["cat-investimento"] - a["cat-investimento"], 270000);
+});
+test("plano automático: parcela que acaba vai em maior parte para o investimento", () => {
+  const base = [conta("alug", "cat-casa", 350000), { id: "inicio", k: "inicio", data: "2026-12-24" }], d = n => ({ id: "d1", k: "divida", nome: "Curso", valor: 40000, n, inicio: "2026-12" });
+  const com = cheio(mapa(...base, d(6))).lim, sem = cheio(mapa(...base, d(1))), dif = id => sem.lim[id] - com[id];
+  assert.equal(sem.liberado, 40000); assert.ok(dif("cat-investimento") > dif("cat-diversao") + dif("cat-lanchonete"));
+});
+test("plano automático: aprende com os gastos reais em três meses", () => {
+  const plano = ym => ({ id: "plano-" + ym, k: "plano", limites: {} });
+  const um = mapa(plano("2026-12"), lanc("a", "2026-12-10", 30000, "transporte")), tres = mapa(plano("2026-10"), plano("2026-11"), plano("2026-12"), ...["2026-10-10", "2026-11-10", "2026-12-10"].map((d, i) => lanc("m" + i, d, 90000, "mercado")));
+  assert.equal(cheio(um).lim["cat-transporte"], 26000); assert.equal(cheio(tres).lim["cat-mercado"], 90000); assert.equal(cheio(tres).lim["cat-saude"], 0);
+});
+test("plano automático: primeiro mês divide só o que resta, e a doação cede às contas ficando pendente", () => {
+  const db = mapa(conta("net", "cat-casa", 30000, { inicio: "2026-12" })), s = (base) => N.sugerir(db, "2026-12", { renda: 600000, base, min: 60000, parcial: true, hoje: "2026-12-24" }).lim;
+  assert.equal(total(db, "2026-12", s(140000)), 140000); assert.equal(s(140000)["cat-doacao"], 60000); assert.ok(s(140000)["cat-diversao"] <= 24000);
+  assert.equal(s(70000)["cat-doacao"], 40000); assert.equal(s(70000)["cat-casa"], 30000); assert.equal(total(db, "2026-12", s(0)), 30000);
+});
+test("plano automático: em 3.000 cenários a soma sempre fecha e nada fica negativo", () => {
+  let x = 7; const rnd = n => (x = x * 48271 % 2147483647) % n;
+  for (let i = 0; i < 3000; i++) {
+    const db = mapa(...N.PADRAO.filter(c => c.tipo === "gasto").filter(() => rnd(2)).map((c, j) => conta("k" + j, c.id, rnd(120000) + 1)), { id: "d", k: "divida", valor: rnd(90000), n: 5, inicio: "2027-01" }, conta("i", "cat-investimento", rnd(50000)), ...(rnd(2) ? [lanc("g", "2027-01-05", rnd(50000), "diversao")] : []));
+    const renda = 200000 + rnd(900000), extra = rnd(200000), base = renda + extra, s = cheio(db, { renda, base, min: Math.ceil(base / 10) });
+    assert.ok(Object.values(s.lim).every(v => v >= 0 && Number.isInteger(v)));
+    if (!s.apertado) assert.equal(total(db, "2027-01", s.lim), base); for (const c of N.cats(db)) if (c.tipo === "gasto") assert.ok(s.lim[c.id] >= N.jaUsado(db, c, "2027-01"));
+  }
+});
+test("acertar a conta do plano e cobrir uma categoria que passou", () => {
+  const lim = { "cat-doacao": 60000, "cat-diversao": 50000, "cat-lanchonete": 30000, "cat-investimento": 40000, "cat-mercado": 20000 };
+  const db = mapa({ id: "plano-2027-01", k: "plano", limites: lim }, lanc("a", "2027-01-05", 45000, "diversao"), lanc("b", "2027-01-05", 34000, "lanchonete"));
+  assert.equal(N.acertar(db, "2027-01", lim, 1000)["cat-investimento"], 41000);
+  const r = N.acertar(db, "2027-01", lim, -10000, "cat-lanchonete"); assert.equal(r["cat-diversao"], 45000); assert.equal(r["cat-investimento"], 35000); assert.equal(r["cat-lanchonete"], 30000); assert.equal(r["cat-doacao"], 60000);
+  assert.deepEqual(N.fontes(db, "cat-lanchonete", "2027-01").map(f => [f.c.id, f.valor]), [["cat-diversao", 4000], ["cat-mercado", 4000]]);
+});
