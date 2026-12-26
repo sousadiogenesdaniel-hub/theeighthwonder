@@ -51,8 +51,16 @@ const PALPITES = [
   ["cat-mercado", /SUPERM|ATACAD|HORTI|ACOUGUE|CARREFOUR|ASSAI|PAO DE ACUCAR|MERCEARIA|QUITANDA|MERCADINHO/],
   ["cat-diversao", /NETFLIX|SPOTIFY|CINEMA|CINEMARK|STEAM|PLAYSTATION|XBOX|NINTENDO|DISNEY|PRIME VIDEO|INGRESS|YOUTUBE/],
 ];
+// Loja em que você já comprou coisas de categorias diferentes: o app não adivinha, pergunta compra por compra.
+export const varia = (db, nome) => !!vivo(db, idLoja(nome))?.varia;
+// O que lembrar de uma loja, olhando todas as compras dela que vieram de faturas.
+export function memoria(db, chave) {
+  const cs = [...new Set(lista(db, "lanc").filter(l => l.fat && l.id.startsWith("imp-") && (l.loja || chaveLoja(l.desc)) === chave).map(l => l.cat))];
+  return cs.length ? { id: idLoja(chave), k: "loja", cat: cs.length === 1 ? cs[0] : "", varia: cs.length > 1, del: undefined } : null;
+}
 // A categoria que você já escolheu para a loja vem antes do palpite pelo nome.
 export function categoria(db, nome) {
+  if (varia(db, nome)) return "";
   const serve = id => { const c = vivo(db, id); return c && !c.arq && c.tipo === "gasto" ? id : ""; }, k = chaveLoja(nome);
   return serve(vivo(db, idLoja(nome))?.cat) || serve(PALPITES.find(([, r]) => r.test(k))?.[0]) || "";
 }
@@ -89,7 +97,7 @@ export function porLoja(itens) {
 // Os registros que a fatura cria. De uma parcela 2/6, as quatro seguintes já ficam nos próximos meses.
 export function registros(db, a, cat, ref, venc, paga) {
   const rs = a.novos.flatMap(x => {
-    const falta = x.parc ? x.parc.n - x.parc.k + 1 : 1, did = "d-" + x.id, l = { id: x.id, k: "lanc", data: x.data, valor: x.valor, cat: cat(x), meio: "Crédito", desc: x.nome, ref, fat: "fat-" + ref, del: undefined };
+    const falta = x.parc ? x.parc.n - x.parc.k + 1 : 1, did = "d-" + x.id, l = { id: x.id, k: "lanc", data: x.data, valor: x.valor, cat: cat(x), meio: "Crédito", desc: x.nome, loja: chaveLoja(x.nome), ref, fat: "fat-" + ref, del: undefined };
     return falta > 1 ? [{ ...l, parc: did }, { id: did, k: "divida", nome: x.nome, valor: x.valor, n: falta, de: x.parc.k, inicio: ref, compra: true, del: undefined }] : [l];
   });
   const f = vivo(db, "fat-" + ref);

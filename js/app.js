@@ -201,7 +201,7 @@ function salvar() {
   const l = { id, k: "lanc", data, valor: total, cat: r.cat, meio: r.meio, desc, del: undefined };
   const volta = velho ? copia([id, velho.parc].filter(Boolean)) : () => tirar(id, ...(l.parc ? [l.parc] : []));
   const muda = [], ref = refCredito(r, c, velho); if (ref) l.ref = ref;
-  if (ref && velho?.fat) { l.fat = velho.fat; if (velho.cat !== r.cat) muda.push({ id: Fat.idLoja(velho.desc || desc), k: "loja", cat: r.cat, del: undefined }); }
+  if (ref && velho?.fat) { l.fat = velho.fat; l.loja = velho.loja || Fat.chaveLoja(velho.desc || ""); }
   if (r.meio === "Crédito" && r.n > 1 && c.tipo === "gasto") {
     const p = N.dividir(total, r.n), did = velho?.parc || novoId("d");
     l.valor = p.primeira; l.parc = did;
@@ -209,7 +209,7 @@ function salvar() {
   } else if (velho?.parc) muda.push({ id: velho.parc, k: "divida", del: true });
   if (c.tipo === "doacao") l.ref = r.ref;
   if (velho?.conta) { l.conta = velho.conta; l.ref = velho.ref; } // continua sendo o check daquela conta
-  por(l, ...muda);
+  por(l, ...muda); if (l.fat && velho.cat !== l.cat) aprender([l.loja]);
   ui.reg = null; if (c.tipo === "gasto") ui.cat = c.id;
   ir(velho ? "mes" : "hoje");
   avisar(`${velho ? "Salvo" : "Registrado"}: ${brl(total)} em ${c.nome}.`, volta);
@@ -400,17 +400,27 @@ function jDivida(id) {
 function jCartao() {
   abrir(`<form class="pilha" data-f="cartao"><h2>Cartão de crédito</h2><label class="campo">Dia do vencimento da fatura<input name="venc" required type="number" min="1" max="31" inputmode="numeric" value="${N.cartao(db())?.venc || ""}"></label><p class="suave">Cada compra no crédito passa a contar no mês em que a fatura dela é paga.</p><p class="erro"></p><button class="bt">Salvar</button>${bt("fechar", "Cancelar", "bt oco")}</form>`);
 }
-const catImp = x => ui.imp.cats[Fat.chaveLoja(x.nome)];
+// ui.imp.um: a categoria de cada compra. ui.imp.sep: lojas mostradas compra por compra. O que você escolhe fica guardado até importar.
+const catImp = x => ui.imp.um[x.id], aprender = chaves => por(...[...new Set(chaves)].map(k => Fat.memoria(db(), k)).filter(Boolean));
+const itensDe = chave => Fat.analisar(db(), ui.imp.itens, N.cicloDe(ui.imp.venc)).novos.filter(x => Fat.chaveLoja(x.nome) === chave);
+function escolher(ids, c) {
+  const m = ui.imp; for (const id of ids) { m.um[id] = c; m.prov.delete(id); m.esc[id] = c; }
+  por({ id: "escolhas", k: "escolhas", um: { ...m.esc }, sep: { ...m.sep }, del: undefined });
+}
 function vImportar() {
   const m = ui.imp, volta = ui.rasc ? "plano" : "hoje", topo = (t, p) => `<div class="topo"><div class="barra" style="justify-content:flex-start"><a class="icone" style="margin-left:-12px" href="#${volta}" aria-label="Voltar">${svg(I.voltar)}</a><h1 style="font-size:22px">${t}</h1></div>${p}</div>`;
   if (!m) return `${topo("Importar a fatura", "<p>Veja para onde foi cada gasto do cartão.</p>")}<div class="corpo"><div class="estreito pilha"><p>Peça a fatura no app do banco em <b>OFX</b> ou <b>CSV</b>, salve no aparelho e escolha o arquivo aqui.</p><label class="bt" for="imp-arq">Escolher o arquivo</label><input id="imp-arq" class="so-leitor" type="file" aria-label="Arquivo da fatura"><p class="erro" id="imp-erro" role="alert">${esc(ui.impErro)}</p><p class="suave">O arquivo é lido neste aparelho e não vai para nenhum site. O PDF não serve.</p></div></div>`;
   const ref = N.cicloDe(m.venc), a = Fat.analisar(db(), m.itens, ref), gs = Fat.porLoja(a.novos).sort((x, y) => m.ordem.indexOf(x.chave) - m.ordem.indexOf(y.chave)), p = N.plano(db(), ref), man = Fat.manual(db(), ref), ops = gastaveis();
-  const linha = g => `<label class="linha loja"><span><b>${esc(g.nome)}</b><small>${brl(g.total)}, ${g.itens.length === 1 ? N.diaMes(g.itens[0].data) : `${g.itens.length} compras`}${g.itens.length === 1 && g.itens[0].parc ? `, parcela ${g.itens[0].parc.k} de ${g.itens[0].parc.n}` : ""}</small></span><select data-loja="${esc(g.chave)}"><option value="">Escolher…</option>${ops.map(c => `<option value="${c.id}" ${m.cats[g.chave] === c.id ? "selected" : ""}>${esc(c.nome)}</option>`).join("")}</select></label>`;
+  const escolha = (attr, v) => `<select ${attr}><option value="">Escolher…</option>${ops.map(c => `<option value="${c.id}" ${v === c.id ? "selected" : ""}>${esc(c.nome)}</option>`).join("")}<option value="+">Nova categoria…</option></select>`;
+  const parcela = x => x.parc ? `, parcela ${x.parc.k} de ${x.parc.n}` : "", uma = x => `<label class="linha loja item"><span><b>${brl(x.valor)}</b><small>${N.diaMes(x.data)}${parcela(x)}</small></span>${escolha(`data-item="${esc(x.id)}"`, catImp(x))}</label>`;
+  const linha = g => g.itens.length === 1 ? `<label class="linha loja"><span><b>${esc(g.nome)}</b><small>${brl(g.total)}, ${N.diaMes(g.itens[0].data)}${parcela(g.itens[0])}</small></span>${escolha(`data-loja="${esc(g.chave)}"`, catImp(g.itens[0]))}</label>`
+    : m.sep[g.chave] ? `<div class="grupo-loja"><div class="linha loja"><span><b>${esc(g.nome)}</b><small>${brl(g.total)}, ${g.itens.length} compras</small></span>${bt("juntarLoja", "Juntar", "linkb", g.chave, `aria-label="Juntar as compras de ${esc(g.nome)}"`)}</div>${g.itens.map(uma).join("")}</div>`
+    : `<div class="grupo-loja"><label class="linha loja"><span><b>${esc(g.nome)}</b><small>${brl(g.total)}, ${g.itens.length} compras</small></span>${escolha(`data-loja="${esc(g.chave)}"`, catImp(g.itens[0]))}</label>${bt("separarLoja", `Separar as ${g.itens.length} compras`, "linkb", g.chave, `aria-label="Separar as ${g.itens.length} compras de ${esc(g.nome)}"`)}</div>`;
   return `${topo("Conferir a fatura", `<div class="grande" style="font-size:40px">${brl(a.total)}</div><p>${a.novos.length} ${a.novos.length === 1 ? "compra nova" : "compras novas"}${a.ja.length ? `, ${a.ja.length} já ${a.ja.length === 1 ? "estava" : "estavam"} no app` : ""}</p>`)}
   <div class="corpo"><div class="estreito pilha"><label class="campo">Quando ela foi paga, ou vence<input id="imp-venc" type="date" value="${m.venc}"></label><p class="cartao">Entra no salário de <strong>${N.mesAno(ref)}</strong>.${p?.parcial && m.venc < p.desde ? ` O plano passa a contar o mês inteiro, porque essa fatura foi paga antes de você começar no app.` : ""}</p>
     ${man.length ? `<label class="marca"><input type="checkbox" id="imp-manual" ${m.tirar ? "checked" : ""}><span><b>Tirar "${esc(man[0].nome)}" das dívidas</b><br><span class="suave">Você tinha cadastrado ${brl(man[0].valor)} à mão. Assim não conta duas vezes.</span></span></label>` : ""}
     ${a.estornos || a.soltos.length ? `<p class="suave">${a.estornos ? `${a.estornos === 1 ? "Uma compra foi estornada" : `${a.estornos} compras foram estornadas`} e não entra${a.estornos === 1 ? "" : "m"}. ` : ""}${a.soltos.length ? `Há ${brl(-a.soltos.reduce((n, x) => n + x.valor, 0))} em estornos de compras de outra fatura: entram só no total.` : ""}</p>` : ""}
-    ${gs.length ? `<div><h2>Em que categoria entra?</h2><p class="suave">O app lembra da loja na próxima fatura. Se sair no meio, é só abrir o arquivo de novo.</p>${gs.map(linha).join("")}</div>` : `<p>Todas as compras desta fatura já estão no app.</p>`}
+    ${gs.length ? `<div><h2>Em que categoria entra?</h2><p class="suave">Comprou coisas diferentes na mesma loja? Toque em Separar. Se sair no meio, é só abrir o arquivo de novo: suas escolhas ficam guardadas.</p>${gs.map(linha).join("")}</div>` : `<p>Todas as compras desta fatura já estão no app.</p>`}
     ${temImprevistos() ? bt("restoImp", `Pôr o que falta em ${esc(cat("cat-imprevistos").nome)}`, "bt oco", "", lojasSemCat() ? "" : "hidden") : ""}<div class="fixo pilha" id="imp-fim">${fimImportar()}</div></div></div>`;
 }
 const temImprevistos = () => !cat("cat-imprevistos").arq, lojasSemCat = () => new Set(Fat.analisar(db(), ui.imp.itens, N.cicloDe(ui.imp.venc)).novos.filter(x => !catImp(x)).map(x => Fat.chaveLoja(x.nome))).size;
@@ -421,10 +431,12 @@ function fimImportar() {
 async function abrirFatura(arq) {
   if (!arq) return; let f; try { f = arq.size > 5e6 ? { erro: "Este arquivo é grande demais para ser uma fatura." } : Fat.ler(Fat.decodificar(await arq.arrayBuffer()), arq.name); } catch { f = { erro: "Não consegui ler este arquivo." }; }
   if (f.erro) { ui.impErro = f.erro; return pintar(); }
-  const cats = {}; for (const x of f.itens) cats[Fat.chaveLoja(x.nome)] = Fat.categoria(db(), x.nome);
-  ui.impErro = ""; ui.imp = { itens: f.itens, venc: f.venc, cats, tirar: true, ordem: Fat.porLoja(f.itens).sort((a, b) => !!cats[a.chave] - !!cats[b.chave]).map(g => g.chave) }; pintar(true);
+  const g = N.vivo(db(), "escolhas"), um = {}, sep = {}, esc = { ...g?.um }, lojas = Fat.porLoja(f.itens); for (const x of f.itens) um[x.id] = serveCat(esc[x.id]) || Fat.categoria(db(), x.nome);
+  for (const l of lojas) sep[l.chave] = g?.sep?.[l.chave] ?? (Fat.varia(db(), l.nome) || new Set(l.itens.map(x => um[x.id])).size > 1);
+  const pronta = l => l.itens.every(x => um[x.id]);
+  ui.impErro = ""; ui.imp = { itens: f.itens, venc: f.venc, um, sep, esc, prov: new Set(), tirar: true, ordem: lojas.sort((a, b) => pronta(a) - pronta(b)).map(l => l.chave) }; pintar(true);
 }
-const lembrarLoja = (chave, c) => ({ id: "loja-" + chave.replace(/ /g, "-"), k: "loja", cat: c, del: undefined });
+const serveCat = id => gastaveis().some(c => c.id === id) ? id : "";
 function importar() {
   const m = ui.imp, ref = N.cicloDe(m.venc), eraCartao = N.cartao(db()), p = N.plano(db(), ref), antes = { ...db() };
   if (Fat.analisar(db(), m.itens, ref).novos.some(x => !catImp(x))) return pintar();
@@ -432,7 +444,8 @@ function importar() {
   const a = Fat.analisar(db(), m.itens, ref), rs = Fat.registros(db(), a, catImp, ref, m.venc, m.venc <= hoje() ? m.venc : null);
   if (m.tirar) rs.push(...Fat.manual(db(), ref).map(d => ({ id: d.id, k: "divida", del: true })));
   const virar = p?.parcial && m.venc < p.desde; if (virar) rs.push({ ...p, parcial: false, disponivel: 0 });
-  por(...rs); ui.imp = null;
+  if (N.vivo(db(), "escolhas")) rs.push({ id: "escolhas", k: "escolhas", del: true });
+  por(...rs); aprender(a.novos.filter(x => !m.prov.has(x.id)).map(x => Fat.chaveLoja(x.nome))); ui.imp = null; // o que foi para Imprevistos de uma vez é provisório e não ensina
   if (ui.rasc?.ym === ref && ui.rasc.novo && ui.rasc.parcial && m.venc < hoje()) { paraInteiro(ui.rasc, "fatura"); guardarRascunho(); }
   if (virar) { ui.planoYm = ref; ui.rasc = rascunho(ref); ui.rasc.meio = true; paraInteiro(ui.rasc, "fatura"); }
   ir(ui.rasc ? "plano" : "hoje");
@@ -520,7 +533,9 @@ addEventListener("hashchange", () => { fechar(); if (fase) return; const r = rot
 const A = {
   fechar, inicio: () => { fase = "novo"; pintar(); }, jaUso: () => { fase = "nuvem"; pintar(); },
   valor: v => { ui.valor = ui.valor === +v ? 0 : +v; pintar(); }, verCat: v => jCat(...v.split("|")), registrarEm: id => { ui.reg = novoReg({ cat: id }); ir("registrar"); }, pagarPlano: jPagarPlano, mudarLimite: jLimite, verFatura: jFatura, tirarFatura, cartao: jCartao, importar: () => importar(),
-  restoImp: () => { const m = ui.imp; for (const x of Fat.analisar(db(), m.itens, N.cicloDe(m.venc)).novos) m.cats[Fat.chaveLoja(x.nome)] ||= "cat-imprevistos"; pintar(); }, // sem lembrar: é só um lugar provisório
+  restoImp: () => { const m = ui.imp; for (const x of Fat.analisar(db(), m.itens, N.cicloDe(m.venc)).novos) if (!m.um[x.id]) { m.um[x.id] = "cat-imprevistos"; m.prov.add(x.id); } pintar(); },
+  separarLoja: k => { ui.imp.sep[k] = true; escolher([], ""); pintar(); },
+  juntarLoja: k => { const xs = itensDe(k), cs = new Set(xs.map(catImp)); ui.imp.sep[k] = false; escolher(xs.map(x => x.id), cs.size === 1 ? [...cs][0] : ""); pintar(); },
   inteiro: v => { const r = ui.rasc; if (v) paraInteiro(r, "escolha"); else { r.parcial = true; r.virou = null; } guardarRascunho(); pintar(true); },
   fecharDia: d => { if (darOuro("ouro-dia-" + d, N.OURO.dia, d === hoje() ? "Dia fechado" : `Dia ${N.diaMes(d)} fechado`)) { por({ ...db()["ouro-dia-" + d], data: d }); pintar(); } },
   doar: ym => { const p = N.doacoesPendentes(db(), atual()).find(x => x.ym === ym); ui.reg = novoReg({ cat: "cat-doacao", ref: ym, q: String(ym === atual() ? N.aPagar(db(), ym).semDestino : p.falta) }); ir("registrar"); },
@@ -608,7 +623,7 @@ const F = {
     if (r) { r.sal = bruto + vale - descontos; mudouEntrada(); }
     fechar(); pintar(); avisar(r ? "Salário calculado pelo contracheque." : "Contracheque salvo.");
   },
-  cat: async f => { const nome = f.nome.trim(); if (!nome) return "Escreva um nome."; if (N.cats(db()).some(c => c.id !== f.id && c.nome.toLowerCase() === nome.toLowerCase())) return "Já existe uma categoria com esse nome."; const gr = f.jeito ? { jeito: f.jeito, grupo: undefined } : {}; por(f.id ? { ...db()[f.id], nome, ...gr } : { id: novoId("cat"), k: "cat", nome, tipo: "gasto", ...gr, ordem: Math.max(...N.lista(db(), "cat").map(c => c.ordem)) + 1 }); fechar(); pintar(); },
+  cat: async f => { const nome = f.nome.trim(); if (!nome) return "Escreva um nome."; if (N.cats(db()).some(c => c.id !== f.id && c.nome.toLowerCase() === nome.toLowerCase())) return "Já existe uma categoria com esse nome."; const gr = f.jeito ? { jeito: f.jeito, grupo: undefined } : {}; const id = f.id || novoId("cat"); por(f.id ? { ...db()[f.id], nome, ...gr } : { id, k: "cat", nome, tipo: "gasto", ...gr, ordem: Math.max(...N.lista(db(), "cat").map(c => c.ordem)) + 1 }); if (!f.id && ui.imp?.espera) { escolher(ui.imp.espera, id); ui.imp.espera = null; } fechar(); pintar(); },
 };
 document.addEventListener("submit", async e => {
   e.preventDefault(); const el = e.target, b = el.querySelector("button.bt:not([type=button])"), er = el.querySelector(".erro"), t = b.textContent;
@@ -636,7 +651,10 @@ document.addEventListener("change", async e => {
   else if (t.id === "imp-arq") await abrirFatura(t.files[0]);
   else if (t.id === "imp-venc") { if (t.value) ui.imp.venc = t.value; pintar(); }
   else if (t.id === "imp-manual") ui.imp.tirar = t.checked;
-  else if (t.dataset.loja) { ui.imp.cats[t.dataset.loja] = t.value; if (t.value) por(lembrarLoja(t.dataset.loja, t.value)); $("#imp-fim").innerHTML = fimImportar(); const b = $('[data-a="restoImp"]'); if (b) b.hidden = !lojasSemCat(); }
+  else if (t.dataset.loja || t.dataset.item) {
+    const ids = t.dataset.item ? [t.dataset.item] : itensDe(t.dataset.loja).map(x => x.id); ui.imp.espera = null;
+    if (t.value === "+") { t.value = ui.imp.um[ids[0]] || ""; ui.imp.espera = ids; return A.editarCat(""); }
+    escolher(ids, t.value); $("#imp-fim").innerHTML = fimImportar(); const b = $('[data-a="restoImp"]'); if (b) b.hidden = !lojasSemCat(); }
   else if (t.id === "manter") { aberto = t.checked; await B.manterAberto(aberto); }
 });
 tela.addEventListener("toggle", e => { if (e.target.id === "prox-pg") ui.verProx = e.target.open; }, true);

@@ -13,7 +13,7 @@ internet e não se conecta a nenhum banco.
 - **Pagamentos do mês:** contas fixas com check, que voltam desmarcadas todo mês. Marcar registra o gasto na categoria; a doação se divide por porcentagem entre os destinos.
 - **Entradas por tipo** (salário, 13º, férias, diárias, outros) e **contracheque** opcional, com bruto, vale e descontos, que calcula o salário líquido do plano.
 - **Plano automático:** algumas perguntas (salário, contas, parcelas) e o app sugere quanto vai para cada categoria; você confirma ou ajusta. Cada real do salário ganha um destino. A Doação tem mínimo de 10% do líquido e, se não for feita, continua pendente nos meses seguintes.
-- **Fatura do cartão:** lê o arquivo OFX ou CSV no próprio aparelho, separa as compras por categoria e lembra da escolha de cada loja. Importar de novo não duplica, e dá para desfazer.
+- **Fatura do cartão:** lê o arquivo OFX ou CSV no próprio aparelho, separa as compras por categoria e lembra da escolha de cada loja. Compras da mesma loja podem ter categorias diferentes; nesse caso o app para de adivinhar e pergunta uma por uma. Importar de novo não duplica, e dá para desfazer.
 - **Dívidas e parcelas**, **Mês**, **Categorias** e **Ouro** (premia a disciplina, nunca a compra).
 - **Dois aparelhos:** sincroniza por um repositório privado do próprio dono, com tudo criptografado antes de sair do aparelho.
 

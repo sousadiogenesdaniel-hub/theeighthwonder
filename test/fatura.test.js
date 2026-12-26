@@ -53,3 +53,9 @@ test("cartão: a compra conta no mês em que a fatura é paga", () => {
   assert.deepEqual([N.gasto(db, c, "2026-12"), N.gasto(db, c, "2027-01"), N.curtir(db, c, "2026-12")], [0, 9000, 11000]); assert.deepEqual([N.lancDo(db, "2026-12").length, N.naProxima(db, "2026-12").length, N.lancDo(db, "2027-01").length], [0, 1, 1]);
   db.cartao.venc = 31; assert.equal(N.vencimentoDe(db, "2027-02-10"), "2027-02-28");
 });
+test("loja com compras de tipos diferentes: o app para de adivinhar", () => {
+  const db = mapa(), k = F.chaveLoja("Bazar Exemplo"), l = (id, cat) => { db[id] = { id, k: "lanc", data: "2026-11-05", valor: 1, cat, meio: "Crédito", desc: "Bazar Exemplo", loja: k, fat: "fat-2026-12" }; };
+  assert.equal(F.memoria(db, k), null); l("imp-1", "cat-mercado"); aplicar(db, [F.memoria(db, k)]); assert.equal(F.categoria(db, "BAZAR EXEMPLO 2"), "cat-mercado");
+  l("imp-2", "cat-diversao"); aplicar(db, [F.memoria(db, k)]); assert.deepEqual([F.varia(db, "Bazar Exemplo"), F.categoria(db, "Bazar Exemplo")], [true, ""]);
+  l("imp-2", "cat-mercado"); aplicar(db, [F.memoria(db, k)]); assert.deepEqual([F.varia(db, "Bazar Exemplo"), F.categoria(db, "Bazar Exemplo")], [false, "cat-mercado"]);
+});
