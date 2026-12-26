@@ -89,11 +89,32 @@ function vHoje() {
       <h3>Posso gastar?</h3><div class="quanto" role="group" aria-label="Quanto você quer gastar">${[2000, 5000, 10000].map(v => bt("valor", brl(v), "ficha", v, `aria-pressed="${ui.valor === v}"`)).join("")}<input id="outro" inputmode="decimal" autocomplete="off" placeholder="outro" aria-label="Outro valor" value="${ui.valor && ![2000, 5000, 10000].includes(ui.valor) ? reais(ui.valor) : ""}"></div><div id="veredito" aria-live="polite">${vereditoHtml()}</div></div></section>` : ""}
     ${sazs.length ? `<section><h2>Sazonais</h2><p class="suave">O que não for usado fica guardado para os próximos meses.</p>${sazs.map(c => linhaPote(c, ym)).join("")}</section>` : ""}
     <section><h2>Cartão</h2>${cartaoHtml(h)}</section>
+    ${previsaoResumo(N.addMes(ym, 1))}
     <section><h2>Investimento e parcelas</h2><div class="duo">${bt("verCat", `<small>Investido no mês</small><strong>${brl(N.gasto(db(), inv, ym))}</strong><small>${tem ? `de ${brl(N.limite(db(), inv, ym))}` : "sem plano ainda"}</small>`, "", inv.id)}<a href="#dividas"><small>Falta em parcelas</small><strong>${brl(dv.saldo)}</strong><small>${dv.fim ? `acaba em ${N.nomeMes(dv.fim)}${dv.fim.slice(0, 4) === ym.slice(0, 4) || N.difMes(ym, dv.fim) < 12 ? "" : " de " + dv.fim.slice(0, 4)}` : "nenhuma em aberto"}</small></a></div></section>
     <div class="pilha fecho">${fecha.includes(h) ? bt("fecharDia", gastouHoje ? "Fechar o dia, +10 de ouro" : "Não gastei nada hoje, +10 de ouro", "bt ouro-bt", h) : db().inicio ? `<p class="cartao"><strong>Dia fechado.</strong> Até amanhã!</p>` : ""}
     ${fecha.length && fecha[0] !== h ? bt("fecharDia", "Fechar ontem também", "bt oco", fecha[0]) : ""}</div></div></div>`;
 }
-const totalFatura = ym => N.faturaDe(db(), ym).reduce((n, l) => n + l.valor, 0) + N.parcelasNoCartao(db(), ym).reduce((n, x) => n + x.valor, 0);
+// ---- previsão dos próximos meses -----------------------------------------------------------------
+const partesPrev = p => [["Já comprometido", p.comprometido, "#f2a48f"], ["Previsto gastar", p.previsto, "#8fd0ee"], ["Para investir", Math.max(0, p.investir), "#dcee9c"]];
+function previsaoResumo(ym) {
+  const p = N.prever(db(), ym, hoje()); if (!p.renda) return "";
+  return `<section><h2>Próximo mês</h2><a class="orc prev" href="#previsao"><span class="barra"><b>Previsão de ${N.nomeMes(ym)}</b><strong class="${p.investir < 0 ? "alerta" : ""}">${brl(p.investir)}</strong></span><small>${p.investir < 0 ? "vai faltar" : "para investir"}, com ${brl(p.comprometido)} já comprometidos</small></a></section>`;
+}
+function vPrevisao() {
+  const min = N.addMes(atual(), 1), max = N.addMes(atual(), 11), ym = ui.prev = ui.prev >= min && ui.prev <= max ? ui.prev : min, p = N.prever(db(), ym, hoje()), v = p.renda && p.investir < 0;
+  const li = (nome, valor, sub = "") => `<div class="linha"><span><b>${esc(nome)}</b>${sub ? `<small>${sub}</small>` : ""}</span><strong>${brl(valor)}</strong></div>`, pct = x => p.renda ? `, ${porCento(x / p.renda)} do salário` : "", soma = xs => xs.reduce((n, x) => n + x.valor, 0);
+  const grupo = (nome, xs) => !xs.length ? "" : xs.length === 1 ? li(xs[0].nome, xs[0].valor, nome) : `<details class="abre"><summary><span><b>${nome}</b><small>${xs.length} no mês</small></span><strong>${brl(soma(xs))}</strong></summary>${xs.map(x => li(x.nome, x.valor)).join("")}</details>`;
+  return `<div class="topo"><div class="barra">${bt("mesPrev", svg(I.voltar), "icone", -1, `aria-label="${ym === min ? "Voltar ao início" : "Mês anterior"}" style="margin-left:-12px"`)}<h1 style="font-size:22px">Previsão de ${N.mesAno(ym)}</h1>${bt("mesPrev", svg(I.frente), "icone", 1, `aria-label="Próximo mês" ${ym >= max ? "disabled hidden" : ""}`)}</div>
+    <p class="rotulo" style="margin-top:8px">${v ? "Vai faltar" : "Deve sobrar para investir"}</p><div class="grande total">${brl(p.investir)}</div><p>De ${brl(p.renda)} de salário${v ? "" : pct(p.investir).replace(" do salário", "")} ${bt("renda", "Mudar o salário", "linkb", ym)}</p>
+    ${v || !p.renda ? "" : `<div class="faixa" aria-hidden="true">${partesPrev(p).filter(x => x[1] > 0).map(x => `<i style="flex-grow:${x[1]};background:${x[2]}"></i>`).join("")}</div>`}<div class="legenda">${partesPrev(p).map(([t, n, c]) => `<div><i style="background:${c}"></i><span>${t}</span><strong>${brl(n)}</strong></div>`).join("")}</div></div>
+  <div class="corpo largo pilha"><section><h2>Já comprometido</h2><p class="suave">${brl(p.comprometido)}${pct(p.comprometido)}</p>${li("Doação", p.doacao, "10% do salário")}${grupo("Contas", p.contas)}${grupo("Parcelas e dívidas", p.parcelas)}${p.fatura ? li("Fatura do cartão", p.fatura, "o que já foi comprado, com as parcelas") : ""}${p.guardado ? li("Sai do guardado dos sazonais", -p.guardado).replace("<strong>", "<strong>−") : ""}</section>
+    <div class="pilha"><section><h2>Previsto gastar</h2><p class="suave">${brl(p.previsto)}${pct(p.previsto)}</p>${p.previstos.map(x => li(x.nome, x.valor, x.ja ? `além de ${brl(x.ja)} já comprometidos` : N.jeito(x.c) === "sazonal" ? "para guardar" : "")).join("") || '<p class="suave">Nada além do que já está comprometido.</p>'}</section>
+    <p class="cartao">É uma estimativa: usa seu último plano e a média do que você gastou. Muda quando você registra uma compra, importa a fatura ou cadastra uma conta. 13º, férias e diárias ficam de fora.</p></div></div>`;
+}
+function jRenda(ym) {
+  abrir(`<form class="pilha" data-f="renda"><h2>Salário a partir de ${N.mesAno(ym)}</h2><input type="hidden" name="ym" value="${ym}"><label class="campo">Quanto deve cair na conta<input name="valor" required inputmode="decimal" autocomplete="off" value="${reais(N.rendaPrevista(db(), ym))}"></label><p class="suave">Só o salário líquido, sem 13º nem diárias. Vale desse mês em diante, só na previsão.</p><p class="erro"></p><button class="bt">Salvar</button>${N.vivo(db(), "prev-" + ym) ? bt("tirarRenda", "Voltar ao último salário recebido", "bt oco", ym) : ""}${bt("fechar", "Cancelar", "bt oco")}</form>`);
+}
+const totalFatura = ym => N.totalFatura(db(), ym);
 function cartaoHtml(h) {
   const v = N.vencimentoDe(db(), h); if (!v) return `<p class="suave" style="margin:4px 0 12px">Traga a fatura para ver para onde foi cada gasto.</p><a class="bt oco" href="#importar">Importar a fatura</a>`;
   const ym = N.cicloDe(v); return bt("verFatura", `<span class="barra"><b>Fatura de ${N.diaMes(v)}</b><strong>${brl(totalFatura(ym))}</strong></span><small>até agora, sai do salário de ${N.nomeMes(ym)}</small>`, "orc", ym) + `<div>${`<a class="linkb" style="display:inline-block;line-height:44px" href="#importar">Importar uma fatura</a>`}</div>`;
@@ -287,8 +308,7 @@ function rascunho(ym) {
   r.parcial = p ? !!p.parcial : r.meio;
   r.passo = p ? "fim" : "salario";
   if (!p) {
-    const ant = N.lista(db(), "plano").filter(x => x.ym < ym).sort((a, b) => a.ym < b.ym ? 1 : -1)[0];
-    r.sal ||= N.contracheque(db(), ym)?.liquido || (ant && N.vivo(db(), "sal-" + ant.ym)?.valor) || 0;
+    r.sal ||= N.contracheque(db(), ym)?.liquido || N.rendaPrevista(db(), ym);
     const g = N.vivo(db(), "rasc-" + ym);
     if (g) Object.assign(r, { sal: g.sal, disp: g.disp, dispOk: g.dispOk ?? g.disp > 0, passo: passosPlano(r).includes(g.passo) ? g.passo : "salario", mexeu: !!g.passo && !!g.mexeu, lim: { ...g.lim } }, g.inteiro ? { parcial: false } : {});
   } else subirDoacao(r);
@@ -551,7 +571,7 @@ const FASES = {
 };
 
 // ---- rotas e pintura --------------------------------------------------------------------------
-const ROTAS = { hoje: vHoje, registrar: vRegistrar, mes: vMes, plano: vPlano, dividas: vDividas, ouro: vOuro, ajustes: vAjustes, categorias: vCategorias, importar: vImportar };
+const ROTAS = { hoje: vHoje, registrar: vRegistrar, mes: vMes, plano: vPlano, dividas: vDividas, ouro: vOuro, ajustes: vAjustes, categorias: vCategorias, importar: vImportar, previsao: vPrevisao };
 const rota = () => { const r = location.hash.slice(1); return !db().inicio && !["dividas", "categorias", "ajustes", "importar"].includes(r) ? "plano" : ROTAS[r] ? r : "hoje"; };
 const ir = r => { if (location.hash === "#" + r) pintar(true); else location.hash = r; };
 let ultima = "", devendo = false;
@@ -597,6 +617,7 @@ const A = {
   novaEntrada: () => jEntrada(), entrada: jEntrada, contracheque: jContracheque,
   apagarEntrada: id => { const v = copia([id]); tirar(id); fechar(); mudouEntrada(); pintar(); avisar("Entrada apagada.", () => { v(); mudouEntrada(); }); },
   apagarContracheque: ym => { const v = copia(["cc-" + ym]); tirar("cc-" + ym); fechar(); pintar(); avisar("Contracheque apagado.", v); },
+  renda: jRenda, tirarRenda: ym => { tirar("prev-" + ym); fechar(); pintar(); }, mesPrev: n => { const m = N.addMes(ui.prev, +n); if (m <= atual()) return ir("hoje"); ui.prev = m; pintar(true); },
   emPct: v => { ui.pct = !!v; pintar(); },
   passo: v => {
     const [id, s] = v.split("|"), r = ui.rasc, b = contas(r).base, a = r.lim[id] || 0, x = ui.pct ? b && Math.round(a / b * 10000) / 100 : a / 1000, n = Math.max(0, s === "1" ? Math.floor(x) + 1 : Math.ceil(x) - 1); // de 1% em 1%, ou de 10 em 10 reais
@@ -649,6 +670,7 @@ const F = {
   novoCodigo: async f => { const c = await B.trocarCodigo(f.senha); if (!c) return "Senha errada."; ui.codigo = c; fechar(); fase = "codigo"; pintar(); },
   divida: async f => { const valor = N.lerValor(f.valor), n = Math.round(+f.n); if (!valor) return "Escreva o valor da parcela."; if (!(n >= 1)) return "Escreva quantas parcelas."; por({ ...(db()[f.id] || {}), id: f.id || novoId("d"), k: "divida", nome: f.nome.trim(), valor, n, inicio: f.inicio, cat: f.cat, cartao: !!f.cartao, del: undefined }); fechar(); pintar(); },
   cartao: async f => { const d = Math.round(+f.venc); if (!(d >= 1 && d <= 31)) return "Escreva um dia de 1 a 31."; por(...N.ligarCartao(db(), d)); fechar(); pintar(); avisar("Vencimento salvo."); },
+  renda: async f => { const valor = N.lerValor(f.valor); if (!valor) return "Escreva o valor."; por({ id: "prev-" + f.ym, k: "previsao", ym: f.ym, valor, del: undefined }); fechar(); pintar(); },
   mover: async f => {
     const [id, ym] = f.v.split("|"), ls = podeMover(id, ym).filter(l => f["l:" + l.id]), nome = (f.nome || "").trim(), nova = f.para === "+"; if (!ls.length) return "Marque pelo menos uma compra.";
     if (nova && !nome) return "Escreva um nome."; if (nova && N.cats(db()).some(c => c.nome.toLowerCase() === nome.toLowerCase())) return "Já existe uma categoria com esse nome. Escolha na lista.";

@@ -247,3 +247,25 @@ test("sazonal: cinco anos de registros continuam rápidos", () => {
   const rs = []; for (let i = 0; i < 3600; i++) rs.push(lanc("l" + i, N.addDias("2027-01-04", i / 2 | 0), 1000, i % 3 ? "mercado" : "saude"));
   const ms = Array.from({ length: 60 }, (_, i) => N.addMes("2027-01", i)), db = mapa(...rs, ...["a", "b", "c", "d", "e", "f"].map(x => saz(x)), ...ms.flatMap(m => [sal(m, 1), pl(m, { a: 100 })])), t = performance.now(); N.resumo(db, "2031-12"); const gasto = performance.now() - t; assert.equal(N.pote(db, db.a, "2031-12"), 5900); assert.ok(gasto < 600, "resumo levou " + Math.round(gasto) + " ms"); console.log("resumo após 5 anos:", Math.round(gasto), "ms");
 });
+
+test("a sugestão repete as contas do último plano e parte do que você planejou", () => {
+  const db = mapa(pl("2026-12", { "cat-casa": 91237, "cat-mercado": 100000 })); const { lim } = cheio(db, { hoje: "2026-12-26" }); assert.equal(lim["cat-casa"], 91237); assert.equal(lim["cat-mercado"], 100000); assert.equal(total(db, "2027-01", lim), 600000);
+  db.g = lanc("g", "2026-12-05", 40000, "mercado"); assert.equal(cheio(db, { hoje: "2026-12-26" }).lim["cat-mercado"], 100000); assert.equal(cheio(db).lim["cat-mercado"], 80000); // mês correndo não entra na média
+});
+test("previsão: salário esperado vale do mês dito em diante, até cair outro", () => {
+  const db = mapa(sal("2026-12", 600000), { id: "prev-2027-03", k: "previsao", ym: "2027-03", valor: 800000 }), v = m => N.rendaPrevista(db, m); assert.deepEqual(["2026-11", "2027-01", "2027-03", "2027-08"].map(v), [0, 600000, 800000, 800000]); db["sal-2027-04"] = sal("2027-04", 810000); assert.equal(v("2027-05"), 810000);
+});
+test("previsão: separa o comprometido do previsto, e a soma fecha", () => {
+  const db = mapa(sal("2026-12", 600000), { id: "cartao", k: "cartao", venc: 7 }, pl("2026-12", { "cat-casa": 90000, "cat-mercado": 50000 }), conta("net", "cat-casa", 10000), { id: "div", k: "divida", nome: "Empréstimo", valor: 30000, n: 5, inicio: "2026-12" }, { id: "cel", k: "divida", nome: "Celular", valor: 20000, n: 5, inicio: "2026-12", compra: true, cat: "cat-saude" }, lanc("m", "2026-12-20", 15000, "mercado", { meio: "Crédito", ref: "2027-01" }));
+  const p = N.prever(db, "2027-01", "2026-12-26"); assert.deepEqual([p.renda, p.doacao, p.contas.map(x => x.valor), p.parcelas.map(x => x.valor), p.fatura], [600000, 60000, [80000, 10000], [30000], 35000]); assert.equal(p.comprometido, 215000);
+  assert.deepEqual(p.previstos.filter(x => x.c.id === "cat-mercado").map(x => [x.valor, x.ja]), [[35000, 15000]]); assert.equal(p.renda, p.comprometido + p.previsto + p.investir); assert.ok(p.investir > 100000);
+  assert.equal(N.prever(db, "2027-06", "2026-12-26").parcelas.length, 0); assert.ok(N.prever(mapa(), "2027-01", "2026-12-26").renda === 0);
+});
+test("previsão: em 1.000 cenários, investir é o mesmo que a sugestão do plano daria", () => {
+  let x = 11; const rnd = n => (x = x * 48271 % 2147483647) % n, ids = N.PADRAO.filter(c => c.tipo === "gasto").map(c => c.id);
+  for (let i = 0; i < 1000; i++) {
+    const db = mapa(saz("r"), sal("2026-12", 300000 + rnd(700000)), pl("2026-12", { r: rnd(20000), "cat-casa": rnd(90000), "cat-mercado": rnd(90000) }), pl("2027-01", { r: rnd(20000) }), ...Array.from({ length: rnd(5) }, (_, j) => ({ id: "d" + j, k: "divida", nome: "d", valor: rnd(40000) + 1, n: 1 + rnd(9), inicio: "2027-01", cat: ids[rnd(ids.length)], cartao: !rnd(2) })), ...Array.from({ length: rnd(6) }, (_, j) => ({ ...lanc("l" + j, "2027-01-20", rnd(30000) + 1, "x"), cat: rnd(4) ? ids[rnd(ids.length)] : "r", meio: "Crédito", ref: "2027-02" })), ...(rnd(2) ? [conta("k", ids[rnd(ids.length)], rnd(60000) + 1), conta("i", "cat-investimento", rnd(20000) + 1)] : []));
+    const p = N.prever(db, "2027-02", "2027-01-25"), s = N.sugerir(db, "2027-02", { renda: p.renda, base: p.renda, min: p.doacao, parcial: false, hoje: "2027-01-25" });
+    assert.ok(p.previstos.every(y => y.valor > 0)); if (!s.apertado) assert.equal(p.investir, s.lim["cat-investimento"]); else assert.ok(p.investir <= s.lim["cat-investimento"]);
+  }
+});

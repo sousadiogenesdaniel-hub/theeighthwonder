@@ -46,6 +46,7 @@ input:not([type=checkbox]), select { min-height: 48px; padding: 8px 12px; border
 .so-leitor { position: absolute; width: 1px; height: 1px; min-height: 0 !important; padding: 0 !important; opacity: 0; } label.bt { cursor: pointer; } label.bt:has(+ :focus-visible) { outline: 3px solid var(--ouro); outline-offset: 2px; }
 .duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; } .duo > * { padding: 14px; border-radius: 14px; background: var(--nevoa); color: var(--tinta); text-decoration: none; } .duo strong { display: block; font-size: 20px; }
 
+.orc.prev { color: inherit; text-decoration: none; } .abre { margin: 0; } .abre summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 60px; border-bottom: 1px solid var(--linha); font-weight: 400; } details.abre summary::after { display: none; } details.abre summary strong { margin-left: auto; } .abre summary b { font-weight: 600; } .abre summary b::after { content: " ▾"; color: var(--cinza); } .abre small { display: block; font-size: 14px; color: var(--cinza); } .abre > .linha { padding-left: 14px; }
 .trilho { display: flex; height: 8px; border-radius: 4px; background: var(--linha); overflow: hidden; } .trilho i { display: block; height: 100%; background: var(--meio); } .trilho i.passou { background: var(--alerta); } .trilho i.sep { background: #9ad8b8; }
 .cartao { padding: 14px 16px; border-radius: 14px; background: var(--claro); } .cartao > * + * { margin-top: 10px; } .cartao .suave { color: #28483b; }
 

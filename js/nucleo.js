@@ -248,32 +248,53 @@ export const grupo = c => { const j = jeito(c); return j && (j === "livre" || j 
 const PESO = { "cat-mercado": 0.07, "cat-transporte": 0.04, "cat-saude": 0.02, "cat-imprevistos": 0.04 }; // parte do salário, enquanto não há histórico
 const PESO_LIVRE = { "cat-diversao": 0.6, "cat-lanchonete": 0.4 };
 const INV = "cat-investimento", cinco = v => Math.floor(Math.max(0, v) / 500) * 500; // de 5 em 5 reais
-// Média dos últimos 3 meses inteiros. Cada mês vivido vale um terço: com 3, a sugestão é só a média real.
-export function media(db, c, ym) {
-  const ms = [1, 2, 3].map(i => addMes(ym, -i)).filter(m => plano(db, m) && !plano(db, m).parcial);
+// Média dos últimos 3 meses inteiros, sem o que ainda está correndo. Cada mês vivido vale um terço: com 3, a sugestão é só a média real.
+export function media(db, c, ym, hoje) {
+  const ms = [1, 2, 3].map(i => addMes(ym, -i)).filter(m => plano(db, m) && !plano(db, m).parcial && !(hoje && hoje < intervalo(m).prox));
   return { n: ms.length, v: ms.length ? ms.reduce((n, m) => n + lancado(db, c, m), 0) / ms.length : 0 };
 }
+// O último plano de mês inteiro diz o que você pretende gastar: vale mais que o peso de fábrica.
+const ultimoPlano = (db, ym) => lista(db, "plano").filter(p => !p.parcial && p.id < "plano-" + ym).sort((a, b) => a.id < b.id ? 1 : -1)[0];
 const estimar = (padrao, m) => padrao * (1 - m.n / 3) + m.v * m.n / 3;
 export const jaUsado = (db, c, ym) => Math.max(0, lancado(db, c, ym) + emAberto(db, c, ym) - pote(db, c, ym)); // abaixo disto o limite já nasceria estourado (as parcelas vêm à parte)
 // Ordem: doação, contas e parcelas, essencial, e o que sobra meio a meio entre investimento e extras.
 export function sugerir(db, ym, { renda, base, min, parcial, hoje }) {
   const { ini, prox } = intervalo(ym), parte = parcial ? difDias(hoje, prox) / difDias(ini, prox) : 1, soma = (v, f) => v.reduce((n, x) => n + f(x), 0);
-  const cs = cats(db).filter(c => c.tipo === "gasto"), ess = cs.filter(c => grupo(c) === "essencial"), livres = cs.filter(c => grupo(c) === "livre");
-  const piso = Object.fromEntries([...cs, db[INV]].map(c => [c.id, jaUsado(db, c, ym)])), pisos = soma(Object.values(piso), x => x), parcelas = comprometido(db, ym);
+  const antes = parcial ? null : ultimoPlano(db, ym), cs = cats(db).filter(c => c.tipo === "gasto"), ess = cs.filter(c => grupo(c) === "essencial"), livres = cs.filter(c => grupo(c) === "livre");
+  const piso = Object.fromEntries([...cs, db[INV]].map(c => [c.id, Math.max(jaUsado(db, c, ym), jeito(c) === "conta" && antes?.limites[c.id] || 0)])), pisos = soma(Object.values(piso), x => x), parcelas = comprometido(db, ym);
+  // Uma categoria do jeito "conta" (aluguel, água) repete o valor do último plano.
   // No primeiro mês a doação só encolhe para as contas caberem; o que falta continua pendente.
   const doa = Math.max(doado(db, ym), parcial ? Math.min(min, Math.max(0, base - parcelas - pisos)) : min), folga = base - doa - parcelas - pisos, lim = { "cat-doacao": doa, ...piso };
-  const quer = ess.map(c => Math.max(0, cinco(estimar((PESO[c.id] || 0) * renda * parte, media(db, c, ym))) - piso[c.id])), pede = soma(quer, x => x);
+  const quer = ess.map(c => Math.max(0, cinco(estimar(antes?.limites[c.id] ?? (PESO[c.id] || 0) * renda * parte, media(db, c, ym, hoje))) - piso[c.id])), pede = soma(quer, x => x);
   const teto = Math.max(0, folga) * 0.6, k = pede > teto ? teto / pede : 1; // mês apertado: sempre fica algo para investir e curtir
   ess.forEach((c, i) => { lim[c.id] += cinco(quer[i] * k); });
   const resto = Math.max(0, folga - soma(ess, c => lim[c.id] - piso[c.id])), ant = addMes(ym, -1);
   const liberado = !parcial && db.inicio && ant >= cicloDe(db.inicio.data) ? Math.min(resto, Math.max(0, comprometido(db, ant) - parcelas)) : 0; // parcela que acabou: 70% vão para o investimento
   const alvo = META.livre * renda * parte, curtir = Math.min(Math.max(0, alvo - soma(livres, c => piso[c.id] + emParcelas(db, c.id, ym))), (resto - liberado) / 2 + liberado * 0.3);
   // Sazonal não segue a média: num ano sem comprar roupa ela seria zero. Repete o que você vem guardando ou começa com 2% do salário.
-  const guarda = c => plano(db, ant)?.limites[c.id] || 0.1 * alvo;
-  const w = livres.map(c => jeito(c) === "sazonal" ? guarda(c) : estimar((PESO_LIVRE[c.id] || 0.2) * alvo, media(db, c, ym))), tw = soma(w, x => x);
+  const guarda = c => antes?.limites[c.id] || 0.1 * alvo;
+  const w = livres.map(c => jeito(c) === "sazonal" ? guarda(c) : estimar((PESO_LIVRE[c.id] || 0.2) * alvo, media(db, c, ym, hoje))), tw = soma(w, x => x);
   livres.forEach((c, i) => { lim[c.id] += cinco(curtir * (tw ? w[i] / tw : 1 / livres.length)); });
   lim[INV] += resto - soma(livres, c => lim[c.id] - piso[c.id]); // os centavos e as sobras do arredondamento também
   return { lim, liberado, apertado: folga < 0 };
+}
+// ---- previsão de um mês que ainda não chegou -----------------------------------------------------
+// O salário esperado: o último recebido, ou o que a pessoa disse que vai receber a partir de um mês ("prev-mês").
+export function rendaPrevista(db, ym) {
+  const u = v => v.sort((a, b) => a.m < b.m ? 1 : -1)[0], sal = u(lista(db, "entrada").filter(e => e.id.startsWith("sal-") && e.id <= "sal-" + ym).map(e => ({ m: e.id.slice(4), v: e.valor }))), prev = u(lista(db, "previsao").filter(p => p.ym <= ym).map(p => ({ m: p.ym, v: p.valor })));
+  return (prev && (!sal || prev.m > sal.m) ? prev : sal)?.v || 0;
+}
+export const totalFatura = (db, ym) => faturaDe(db, ym).reduce((n, l) => n + l.valor, 0) + parcelasNoCartao(db, ym).reduce((n, x) => n + x.valor, 0);
+// Comprometido: doação, contas, parcelas e o que já está na fatura. Previsto: o que a sugestão do plano daria a mais para cada categoria. O resto é para investir.
+export function prever(db, ym, hoje) {
+  const renda = rendaPrevista(db, ym), soma = v => v.reduce((n, x) => n + x.valor, 0), doacao = Math.max(doado(db, ym), Math.ceil(renda * DIZIMO));
+  const { lim } = sugerir(db, ym, { renda, base: renda - gastoArquivado(db, ym), min: doacao, parcial: false, hoje }), gs = cats(db).filter(c => c.tipo === "gasto");
+  const mais = c => ({ c, nome: c.nome, valor: lim[c.id] - jaUsado(db, c, ym), ja: jaUsado(db, c, ym) + emParcelas(db, c.id, ym) }), tem = x => x.valor > 0;
+  const contas = [...pagamentos(db, ym).linhas.filter(x => x.tipo === "conta" && x.cat !== INV), ...gs.filter(c => jeito(c) === "conta").map(mais).filter(tem)].sort((a, b) => b.valor - a.valor);
+  const parcelas = parcelasDo(db, ym).filter(x => !noCartao(x.d)).map(x => ({ nome: x.d.nome, valor: x.valor })), fatura = totalFatura(db, ym), previstos = gs.filter(c => jeito(c) !== "conta").map(mais).filter(tem).sort((a, b) => b.valor - a.valor);
+  const guardado = gs.reduce((n, c) => n + Math.min(pote(db, c, ym), lancado(db, c, ym) + emAberto(db, c, ym)), 0); // a parte da fatura que o guardado dos sazonais já paga
+  const comprometido = doacao + soma(contas) + soma(parcelas) + fatura - guardado, previsto = soma(previstos);
+  return { renda, doacao, contas, parcelas, fatura, guardado, previstos, comprometido, previsto, investir: renda - comprometido - previsto };
 }
 export function areas(db, lim, ym) {
   const s = g => cats(db).filter(c => grupo(c) === g).reduce((n, c) => n + (lim[c.id] || 0) + emParcelas(db, c.id, ym), 0);
