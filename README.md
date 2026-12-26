@@ -23,6 +23,7 @@ internet e não se conecta a nenhum banco.
 - Investir não conta como gasto.
 - Compra no crédito conta no mês em que a **fatura é paga**, porque é aquele salário que a paga. Só o ritmo da Diversão segue o dia da compra. Enquanto o vencimento do cartão não é informado (à mão ou pela primeira importação), vale a data da compra.
 - A fatura fecha 7 dias antes do vencimento. De uma parcela 2/6, a 2ª entra na categoria e as outras quatro já ficam previstas nos meses seguintes.
+- O plano mostra quanto cada categoria pesa no que entra e pode ser montado em reais ou em porcentagem; o que fica guardado é sempre em reais.
 - No plano, o valor de cada categoria é o que vai **além das parcelas**; as telas mostram o total. Quando uma parcela acaba, o limite cai sozinho e o dinheiro volta para a sugestão.
 - O primeiro mês pode contar só o que resta ou o mês inteiro. Importar uma fatura paga antes de começar no app muda para o mês inteiro.
 - Sugestão do plano, nesta ordem: doação, contas e parcelas, essencial (no máximo 60% do que sobra), e o resto meio a meio entre investimento e extras, com os extras limitados a 20% do salário. A meta 50/20/20/10 é uma referência prática, não uma fórmula provada.

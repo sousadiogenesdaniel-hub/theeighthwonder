@@ -299,6 +299,21 @@ const contas = r => {
 };
 function ajustaDoacao(r) { const k = contas(r); if (!r.parcial && (r.lim["cat-doacao"] || 0) < k.min) r.lim["cat-doacao"] = k.min; }
 const DICA = { "cat-casa": "aluguel, luz, água, gás, internet", "cat-familia": "ajuda planejada", "cat-mercado": "sua parte", "cat-diversao": "o supérfluo, sem culpa", "cat-investimento": "reserva, metas, futuro" };
+// A legenda de fábrica só vale enquanto a categoria tem o nome de fábrica. A que você escreve vale sempre.
+const dicaDe = c => c.dica ?? (N.PADRAO.some(p => p.id === c.id && p.nome === c.nome) ? DICA[c.id] || "" : "");
+// ui.pct: os campos do plano em porcentagem do que entra. O valor guardado é sempre em reais.
+const campoPlano = (v, base) => ui.pct ? (base ? v / base * 100 : 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : reais(v);
+function subPlano(c, k) {
+  const r = ui.rasc, v = c.tipo === "dividas" ? k.val(c) : r.lim[c.id] || 0, fx = N.contasNaCategoria(db(), c.id, r.ym), pc = c.tipo === "dividas" ? 0 : N.emParcelas(db(), c.id, r.ym);
+  const resto = c.tipo === "dividas" ? "parcelas sem categoria" : c.tipo === "doacao" ? `mínimo ${brl(k.min)}` : [fx ? `contas do mês: ${brl(fx)}` : "", pc ? `mais ${brl(pc)} em parcelas` : ""].filter(Boolean).join(", ") || esc(dicaDe(c));
+  return [v && k.base ? ui.pct && c.tipo !== "dividas" ? brl(v) : `${porCento(v / k.base)} do que ${r.parcial ? "resta" : "entra"}` : "", resto].filter(Boolean).join("<br>");
+}
+const lerPlano = t => ui.pct || /%/.test(t) ? Math.round(contas(ui.rasc).base * N.lerValor(t.replace("%", "")) / 10000) : N.lerValor(t);
+function mudarLim(id, v) {
+  const r = ui.rasc; r.lim[id] = Math.max(id === "cat-doacao" ? contas(r).piso : 0, v);
+  if (!ui.pct) return; // em porcentagem sobram centavos do arredondamento: eles se ajustam sozinhos
+  const f = contas(r).falta, a = id === "cat-doacao" ? "cat-investimento" : id; if (f && Math.abs(f) <= 20 && (r.lim[a] || 0) + f >= 0) r.lim[a] = (r.lim[a] || 0) + f;
+}
 const topoPlano = (r, titulo, sub) => { const ps = passosPlano(r), i = ps.indexOf(r.passo); return `<div class="topo"><div class="barra" style="justify-content:flex-start">${i ? bt("passoPlano", svg(I.voltar), "icone", ps[i - 1], 'aria-label="Voltar um passo" style="margin-left:-12px"') : db().inicio ? `<a class="icone" style="margin-left:-12px" href="#mes" aria-label="Voltar">${svg(I.voltar)}</a>` : ""}<span class="suave" style="font-size:16px">Plano de ${N.nomeMes(r.ym)}, passo ${i + 1} de ${ps.length}</span></div><h1 class="grande" style="font-size:30px;margin-top:4px">${titulo}</h1>${sub ? `<p style="margin-top:8px">${sub}</p>` : ""}</div>`; };
 const continuar = (r, ok) => `<div class="fixo">${bt("passoPlano", "Continuar", "bt", passosPlano(r)[passosPlano(r).indexOf(r.passo) + 1], `id="continuar" ${ok ? "" : "disabled"}`)}</div>`;
 const PASSOS = {
@@ -322,10 +337,10 @@ const PASSOS = {
     <div class="faixa" id="p-faixa" aria-hidden="true">${faixaPlano()}</div></div>
   <div class="corpo largo pilha"><div class="pilha"><div id="p-areas">${areasPlano()}</div><p class="cartao" id="p-nota">${notaPlano()}</p>
     <div class="dupla">${bt("ressugerir", "Refazer a sugestão", "bt oco", "", r.mexeu ? "" : "hidden")}${bt("passoPlano", "Rever as respostas", "bt oco", "salario")}</div></div>
-  <div>${cs.map((c, i) => { const v = c.tipo === "dividas" ? k.val(c) : r.lim[c.id] || 0, pc = N.emParcelas(db(), c.id, r.ym), cor = `<i style="background:${CORES[i % CORES.length]}"></i>`, fx = N.contasNaCategoria(db(), c.id, r.ym);
-    if (c.tipo === "dividas") return `<div class="plano">${cor}<div>${esc(c.nome)}<small>parcelas sem categoria</small></div><a href="#dividas">${brl(v)}</a></div>`;
+  <div><div class="trio" role="group" aria-label="Mostrar os valores em">${bt("emPct", "Em reais", "", "", `aria-pressed="${!ui.pct}"`)}${bt("emPct", "Em porcentagem", "", "1", `aria-pressed="${!!ui.pct}"`)}</div>${cs.map((c, i) => { const v = c.tipo === "dividas" ? k.val(c) : r.lim[c.id] || 0, cor = `<i style="background:${CORES[i % CORES.length]}"></i>`, sub = `<small data-sub="${c.id}">${subPlano(c, k)}</small>`;
+    if (c.tipo === "dividas") return `<div class="plano">${cor}<div>${esc(c.nome)}${sub}</div><a href="#dividas">${brl(v)}</a></div>`;
     const piso = c.tipo === "doacao" ? k.piso : 0;
-    return `<div class="plano">${cor}<label for="lim-${c.id}">${esc(c.nome)}<small ${c.tipo === "doacao" ? 'id="p-min2"' : ""}>${c.tipo === "doacao" ? `mínimo ${brl(k.min)}` : [fx ? `contas do mês: ${brl(fx)}` : "", pc ? `mais ${brl(pc)} em parcelas` : ""].filter(Boolean).join(", ") || DICA[c.id] || ""}</small></label>${bt("passo", "−", "", c.id + "|-1", `aria-label="Diminuir ${esc(c.nome)}" ${v <= piso ? "disabled" : ""}`)}<input id="lim-${c.id}" data-lim="${c.id}" inputmode="decimal" autocomplete="off" value="${reais(v)}">${bt("passo", "+", "", c.id + "|1", `aria-label="Aumentar ${esc(c.nome)}"`)}</div>`; }).join("")}
+    return `<div class="plano">${cor}<label for="lim-${c.id}">${esc(c.nome)}${sub}</label>${bt("passo", "−", "", c.id + "|-1", `aria-label="Diminuir ${esc(c.nome)}" ${v <= piso ? "disabled" : ""}`)}<input id="lim-${c.id}" data-lim="${c.id}" inputmode="decimal" autocomplete="off" value="${campoPlano(v, k.base)}">${bt("passo", "+", "", c.id + "|1", `aria-label="Aumentar ${esc(c.nome)}"`)}</div>`; }).join("")}
     <p style="margin-top:8px"><a href="#categorias" class="linkb" style="display:inline-block;line-height:44px">Mudar as categorias</a></p></div>
   <div class="fixo pilha" id="resumo">${resumoPlano()}</div></div>`;
   },
@@ -356,7 +371,7 @@ function paraInteiro(r, motivo) { r.parcial = false; r.virou = motivo; if (r.mex
 // Atualiza só os totais: trocar os campos enquanto se digita fecharia o teclado do celular.
 function totaisPlano() {
   const r = ui.rasc, k = contas(r);
-  $("#p-base").textContent = brl(k.base); $("#p-faixa").innerHTML = faixaPlano(); $("#p-areas").innerHTML = areasPlano(); $("#p-nota").innerHTML = notaPlano(); $("#p-min2").textContent = "mínimo " + brl(k.min); $('[data-a="ressugerir"]').hidden = !r.mexeu;
+  $("#p-base").textContent = brl(k.base); $("#p-faixa").innerHTML = faixaPlano(); $("#p-areas").innerHTML = areasPlano(); $("#p-nota").innerHTML = notaPlano(); for (const e of document.querySelectorAll("[data-sub]")) e.innerHTML = subPlano(cat(e.dataset.sub), k); $('[data-a="ressugerir"]').hidden = !r.mexeu;
   const antes = ultimoResumo, novo = resumoPlano(); if (novo !== antes) $("#resumo").innerHTML = novo; // trocar o botão durante o toque perderia o clique
 }
 let ultimoResumo = "";
@@ -507,7 +522,7 @@ const manterHtml = `<label class="marca"><input type="checkbox" name="manter" ch
 function vCategorias() {
   const cs = N.cats(db()), arq = N.lista(db(), "cat").filter(c => c.arq);
   return `<div class="topo"><div class="barra" style="justify-content:flex-start"><a class="icone" style="margin-left:-12px" href="#${ui.rasc ? "plano" : "ajustes"}" aria-label="Voltar">${svg(I.voltar)}</a><h1 style="font-size:22px">Categorias</h1></div></div>
-  <div class="corpo pilha estreito"><div>${cs.map((c, i) => `<div class="linha"><span><b>${esc(c.nome)}</b>${c.tipo === "gasto" ? `<small>${N.JEITOS[N.jeito(c)]}</small>` : ""}</span><span class="barra">${bt("sobe", "↑", "icone", c.id, `aria-label="Subir ${esc(c.nome)}" ${i ? "" : "disabled hidden"}`)}${bt("editarCat", "Mudar", "linkb", c.id, `aria-label="Mudar ${esc(c.nome)}"`)}</span></div>`).join("")}</div>${bt("editarCat", "Nova categoria", "bt")}
+  <div class="corpo pilha estreito"><div>${cs.map((c, i) => `<div class="linha"><span><b>${esc(c.nome)}</b>${c.tipo === "gasto" ? `<small>${[N.JEITOS[N.jeito(c)], esc(dicaDe(c))].filter(Boolean).join(", ")}</small>` : ""}</span><span class="barra">${bt("sobe", "↑", "icone", c.id, `aria-label="Subir ${esc(c.nome)}" ${i ? "" : "disabled hidden"}`)}${bt("editarCat", "Mudar", "linkb", c.id, `aria-label="Mudar ${esc(c.nome)}"`)}</span></div>`).join("")}</div>${bt("editarCat", "Nova categoria", "bt")}
   ${arq.length ? `<details><summary>Arquivadas (${arq.length})</summary>${arq.map(c => `<div class="linha"><b>${esc(c.nome)}</b>${bt("voltarCat", "Usar de novo", "linkb", c.id)}</div>`).join("")}</details>` : ""}</div>`;
 }
 
@@ -567,7 +582,11 @@ const A = {
   novaEntrada: () => jEntrada(), entrada: jEntrada, contracheque: jContracheque,
   apagarEntrada: id => { const v = copia([id]); tirar(id); fechar(); mudouEntrada(); pintar(); avisar("Entrada apagada.", () => { v(); mudouEntrada(); }); },
   apagarContracheque: ym => { const v = copia(["cc-" + ym]); tirar("cc-" + ym); fechar(); pintar(); avisar("Contracheque apagado.", v); },
-  passo: v => { const [id, s] = v.split("|"), r = ui.rasc, piso = id === "cat-doacao" ? contas(r).piso : 0, a = r.lim[id] || 0; r.lim[id] = Math.max(piso, s === "1" ? (Math.floor(a / 1000) + 1) * 1000 : (Math.ceil(a / 1000) - 1) * 1000); r.mexeu = true; r.ultimo = id; guardarRascunho(); pintar(); },
+  emPct: v => { ui.pct = !!v; pintar(); },
+  passo: v => {
+    const [id, s] = v.split("|"), r = ui.rasc, b = contas(r).base, a = r.lim[id] || 0, x = ui.pct ? b && Math.round(a / b * 10000) / 100 : a / 1000, n = Math.max(0, s === "1" ? Math.floor(x) + 1 : Math.ceil(x) - 1); // de 1% em 1%, ou de 10 em 10 reais
+    mudarLim(id, ui.pct ? Math.round(b * n / 100) : n * 1000); r.mexeu = true; r.ultimo = id; guardarRascunho(); pintar();
+  },
   passoPlano: p => { ui.rasc.passo = p; guardarRascunho(); pintar(true); },
   ressugerir: () => { const r = ui.rasc, antes = { ...r.lim }; r.mexeu = false; pintar(true); r.mexeu = !r.novo; guardarRascunho(); avisar("Sugestão refeita. Confira e salve.", () => { r.lim = antes; r.mexeu = true; guardarRascunho(); }); },
   acertar: () => { const r = ui.rasc; r.lim = N.acertar(db(), r.ym, r.lim, contas(r).falta, r.ultimo); r.mexeu = true; guardarRascunho(); pintar(); },
@@ -588,7 +607,7 @@ const A = {
   copiarCodigo: async () => { try { await navigator.clipboard.writeText(ui.codigo); avisar("Código copiado."); } catch { avisar("Não consegui copiar. Anote à mão."); } },
   guardado: () => { ui.codigo = null; fase = ""; pintar(true); },
   sobe: id => { const cs = N.cats(db()), i = cs.findIndex(c => c.id === id); [cs[i - 1], cs[i]] = [cs[i], cs[i - 1]]; por(...cs.map((c, ordem) => ({ ...c, ordem })).filter(c => c.ordem !== db()[c.id].ordem)); pintar(); },
-  editarCat: id => { const c = db()[id]; abrir(`<form class="pilha" data-f="cat"><h2>${c ? "Mudar categoria" : "Nova categoria"}</h2><input type="hidden" name="id" value="${esc(id)}"><label class="campo">Nome<input name="nome" required maxlength="24" autocomplete="off" value="${esc(c?.nome)}"></label>${!c || c.tipo === "gasto" ? `<label class="campo">Como funciona<select name="jeito">${Object.entries(N.JEITOS).map(([k, t]) => `<option value="${k}" ${k === (c ? N.jeito(c) : "mes") ? "selected" : ""}>${t}</option>`).join("")}</select></label><p class="suave">Conta: paga de uma vez, com check. Gasto do mês: quanto usou do planejado. Diversão: quanto resta por dia.</p>` : ""}<p class="erro"></p><button class="bt">Salvar</button>${c && !N.FIXAS.includes(id) ? bt("arquivar", "Arquivar", "bt perigo", id) + `<p class="suave">Ela some das telas, mas os gastos antigos continuam nos meses passados.</p>` : ""}${bt("fechar", "Cancelar", "bt oco")}</form>`); },
+  editarCat: id => { const c = db()[id]; abrir(`<form class="pilha" data-f="cat"><h2>${c ? "Mudar categoria" : "Nova categoria"}</h2><input type="hidden" name="id" value="${esc(id)}"><label class="campo">Nome<input name="nome" required maxlength="24" autocomplete="off" value="${esc(c?.nome)}"></label><label class="campo">Legenda, se quiser<input name="dica" maxlength="40" autocomplete="off" value="${esc(c ? dicaDe(c) : "")}"></label>${!c || c.tipo === "gasto" ? `<label class="campo">Como funciona<select name="jeito">${Object.entries(N.JEITOS).map(([k, t]) => `<option value="${k}" ${k === (c ? N.jeito(c) : "mes") ? "selected" : ""}>${t}</option>`).join("")}</select></label><p class="suave">Conta: paga de uma vez, com check. Gasto do mês: quanto usou do planejado. Diversão: quanto resta por dia.</p>` : ""}<p class="erro"></p><button class="bt">Salvar</button>${c && !N.FIXAS.includes(id) ? bt("arquivar", "Arquivar", "bt perigo", id) + `<p class="suave">Ela some das telas, mas os gastos antigos continuam nos meses passados.</p>` : ""}${bt("fechar", "Cancelar", "bt oco")}</form>`); },
   arquivar: id => { const v = copia([id]); por({ ...db()[id], arq: true }); if (ui.rasc) delete ui.rasc.lim[id]; fechar(); pintar(); avisar("Categoria arquivada.", v); },
   voltarCat: id => { por({ ...db()[id], arq: false }); pintar(); },
 };
@@ -641,7 +660,8 @@ const F = {
     if (r) { r.sal = bruto + vale - descontos; mudouEntrada(); }
     fechar(); pintar(); avisar(r ? "Salário calculado pelo contracheque." : "Contracheque salvo.");
   },
-  cat: async f => { const nome = f.nome.trim(); if (!nome) return "Escreva um nome."; if (N.cats(db()).some(c => c.id !== f.id && c.nome.toLowerCase() === nome.toLowerCase())) return "Já existe uma categoria com esse nome."; const gr = f.jeito ? { jeito: f.jeito, grupo: undefined } : {}; const id = f.id || novoId("cat"); por(f.id ? { ...db()[f.id], nome, ...gr } : { id, k: "cat", nome, tipo: "gasto", ...gr, ordem: Math.max(...N.lista(db(), "cat").map(c => c.ordem)) + 1 }); if (!f.id && ui.imp?.espera) { escolher(ui.imp.espera, id); ui.imp.espera = null; } fechar(); pintar(); },
+  // Sem mexer na legenda, a de fábrica some quando o nome muda.
+  cat: async f => { const nome = f.nome.trim(); if (!nome) return "Escreva um nome."; if (N.cats(db()).some(c => c.id !== f.id && c.nome.toLowerCase() === nome.toLowerCase())) return "Já existe uma categoria com esse nome."; const gr = f.jeito ? { jeito: f.jeito, grupo: undefined } : {}, dica = f.dica.trim(); if (dica !== (f.id ? dicaDe(db()[f.id]) : "")) gr.dica = dica; const id = f.id || novoId("cat"); por(f.id ? { ...db()[f.id], nome, ...gr } : { id, k: "cat", nome, tipo: "gasto", ...gr, ordem: Math.max(...N.lista(db(), "cat").map(c => c.ordem)) + 1 }); if (!f.id && ui.imp?.espera) { escolher(ui.imp.espera, id); ui.imp.espera = null; } fechar(); pintar(); },
 };
 document.addEventListener("submit", async e => {
   e.preventDefault(); const el = e.target, b = el.querySelector("button.bt:not([type=button])"), er = el.querySelector(".erro"), t = b.textContent;
@@ -654,7 +674,7 @@ document.addEventListener("input", e => {
   if (t.id === "outro") { ui.valor = N.lerValor(t.value); $("#veredito").innerHTML = vereditoHtml(); document.querySelectorAll('[data-a="valor"]').forEach(b => b.setAttribute("aria-pressed", +b.dataset.v === ui.valor)); }
   if (t.id === "reg-desc") ui.reg.desc = t.value;
   if (t.form?.dataset.f === "contracheque") $("#cc-liquido").innerHTML = liquidoHtml(lerCc(Object.fromEntries(new FormData(t.form))));
-  if (ui.rasc && t.dataset.lim) { ui.rasc.mexeu = true; ui.rasc.ultimo = t.dataset.lim; ui.rasc.lim[t.dataset.lim] = N.lerValor(t.value); totaisPlano(); }
+  if (ui.rasc && t.dataset.lim) { ui.rasc.mexeu = true; ui.rasc.ultimo = t.dataset.lim; ui.rasc.lim[t.dataset.lim] = lerPlano(t.value); totaisPlano(); }
   if (ui.rasc && (t.id === "p-sal" || t.id === "p-disp")) { const v = N.lerValor(t.value), sal = t.id === "p-sal"; ui.rasc[sal ? "sal" : "disp"] = v; if (!sal) ui.rasc.dispOk = /\d/.test(t.value); $("#continuar").disabled = sal ? !v : !ui.rasc.dispOk; }
   if (t.id === "guardei") $('[data-a="guardado"]').disabled = !t.checked;
 });
@@ -664,7 +684,7 @@ document.addEventListener("change", async e => {
   else if (t.id === "reg-ref") { ui.reg.ref = t.value; pintar(); }
   else if (t.id === "reg-data") { ui.reg.data = t.value && t.value <= hoje() ? t.value : hoje(); ui.reg.auto = !t.value || t.value === hoje(); pintar(); }
   else if (t.id === "p-sal" || t.id === "p-disp") { const v = N.lerValor(t.value); if (v || t.id === "p-sal") t.value = v ? reais(v) : ""; if (r.mexeu) subirDoacao(r); guardarRascunho(); }
-  else if (t.dataset.lim) { const id = t.dataset.lim, piso = id === "cat-doacao" ? contas(r).piso : 0, v = N.lerValor(t.value); r.lim[id] = Math.max(piso, v); if (id === "cat-doacao") { if (v < piso) avisar(`A doação não pode ficar abaixo de ${brl(piso)}.`); } t.value = reais(r.lim[id]); totaisPlano(); guardarRascunho(); }
+  else if (t.dataset.lim) { const id = t.dataset.lim, piso = id === "cat-doacao" ? contas(r).piso : 0, v = lerPlano(t.value); if (v < piso) avisar(`A doação não pode ficar abaixo de ${brl(piso)}.`); mudarLim(id, v); t.value = campoPlano(r.lim[id], contas(r).base); totaisPlano(); guardarRascunho(); }
   else if (t.name === "cat" && t.form?.dataset.f === "conta") { const k = tipoCat(t.value); t.form.querySelector(".rotulo").textContent = rotuloValor(k); t.form.querySelector(".ajuda").textContent = AJUDA[k]; t.form.valor.placeholder = k === "doacao" ? "50" : "0,00"; }
   else if (t.id === "imp-arq") await abrirFatura(t.files[0]);
   else if (t.id === "imp-venc") { if (t.value) ui.imp.venc = t.value; pintar(); }
