@@ -9,12 +9,12 @@ internet e não se conecta a nenhum banco.
 
 - **Início:** a situação do mês (quanto entrou, saiu e ainda resta, dividido em a pagar, a investir e o resto), as contas com check, os gastos do mês, a diversão, o investimento e as dívidas.
 - **Cada categoria do seu jeito:** *conta* (paga ou não paga), *gasto do mês* (quanto usou do planejado) ou *diversão* (quanto resta, por dia, e o "posso gastar?").
-- **Registrar:** valor, categoria e forma de pagamento. Em compra parcelada, a 1ª parcela desconta da categoria; as outras entram em Dívidas e parcelas nos meses seguintes.
+- **Registrar:** valor, categoria e forma de pagamento. Em compra parcelada, a 1ª parcela desconta da categoria; as outras contam na mesma categoria nos meses seguintes.
 - **Pagamentos do mês:** contas fixas com check, que voltam desmarcadas todo mês. Marcar registra o gasto na categoria; a doação se divide por porcentagem entre os destinos.
 - **Entradas por tipo** (salário, 13º, férias, diárias, outros) e **contracheque** opcional, com bruto, vale e descontos, que calcula o salário líquido do plano.
 - **Plano automático:** algumas perguntas (salário, contas, parcelas) e o app sugere quanto vai para cada categoria; você confirma ou ajusta. Cada real do salário ganha um destino. A Doação tem mínimo de 10% do líquido e, se não for feita, continua pendente nos meses seguintes.
 - **Fatura do cartão:** lê o arquivo OFX ou CSV no próprio aparelho, separa as compras por categoria e lembra da escolha de cada loja. Compras da mesma loja podem ter categorias diferentes; nesse caso o app para de adivinhar e pergunta uma por uma. Importar de novo não duplica, e dá para desfazer.
-- **Dívidas e parcelas**, **Mês**, **Categorias** e **Ouro** (premia a disciplina, nunca a compra).
+- **Parcelas:** cada uma conta na categoria dela todo mês, até acabar. **Mês**, **Categorias** e **Ouro** (premia a disciplina, nunca a compra).
 - **Dois aparelhos:** sincroniza por um repositório privado do próprio dono, com tudo criptografado antes de sair do aparelho.
 
 ## Regras
@@ -23,6 +23,7 @@ internet e não se conecta a nenhum banco.
 - Investir não conta como gasto.
 - Compra no crédito conta no mês em que a **fatura é paga**, porque é aquele salário que a paga. Só o ritmo da Diversão segue o dia da compra. Enquanto o vencimento do cartão não é informado (à mão ou pela primeira importação), vale a data da compra.
 - A fatura fecha 7 dias antes do vencimento. De uma parcela 2/6, a 2ª entra na categoria e as outras quatro já ficam previstas nos meses seguintes.
+- No plano, o valor de cada categoria é o que vai **além das parcelas**; as telas mostram o total. Quando uma parcela acaba, o limite cai sozinho e o dinheiro volta para a sugestão.
 - O primeiro mês pode contar só o que resta ou o mês inteiro. Importar uma fatura paga antes de começar no app muda para o mês inteiro.
 - Sugestão do plano, nesta ordem: doação, contas e parcelas, essencial (no máximo 60% do que sobra), e o resto meio a meio entre investimento e extras, com os extras limitados a 20% do salário. A meta 50/20/20/10 é uma referência prática, não uma fórmula provada.
 - A sugestão aprende: a média real dos últimos três meses inteiros substitui aos poucos os pesos iniciais. Dinheiro além do salário vai para o investimento, e 70% das parcelas que acabam também.

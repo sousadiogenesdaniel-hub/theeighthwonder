@@ -59,3 +59,22 @@ test("loja com compras de tipos diferentes: o app para de adivinhar", () => {
   l("imp-2", "cat-diversao"); aplicar(db, [F.memoria(db, k)]); assert.deepEqual([F.varia(db, "Bazar Exemplo"), F.categoria(db, "Bazar Exemplo")], [true, ""]);
   l("imp-2", "cat-mercado"); aplicar(db, [F.memoria(db, k)]); assert.deepEqual([F.varia(db, "Bazar Exemplo"), F.categoria(db, "Bazar Exemplo")], [false, "cat-mercado"]);
 });
+test("a parcela conta na categoria dela todo mês, sem mexer no total", () => {
+  const ym = "2027-01", db = mapa({ id: "x", k: "cat", nome: "Compras", tipo: "gasto", ordem: 99 }, { id: "sal-" + ym, k: "entrada", data: "2027-01-04", valor: 500000, doa: true }, { id: "plano-" + ym, k: "plano", limites: { x: 10000 } },
+    { id: "cel", k: "divida", nome: "Celular", valor: 20000, n: 6, de: 5, inicio: "2026-12", compra: true, cat: "x" }, { id: "pos", k: "divida", nome: "Curso", valor: 40000, n: 3, inicio: "2026-12", cat: "x" }, { id: "emp", k: "divida", nome: "Empréstimo", valor: 5000, n: 9, inicio: "2026-12" });
+  const x = db.x, v = () => [N.limite(db, x, ym), N.gasto(db, x, ym), N.reservado(db, x, ym), N.livre(db, x, ym)];
+  assert.deepEqual(v(), [70000, 20000, 40000, 10000]); // a do cartão já saiu na fatura; a do curso espera o check
+  assert.equal(N.cats(db).reduce((n, c) => n + N.limite(db, c, ym), 0), 10000 + N.comprometido(db, ym)); assert.equal(N.limite(db, db["cat-dividas"], ym), 5000);
+  db[N.pgId(ym, "pos")] = { id: N.pgId(ym, "pos"), k: "pago", data: "2027-01-05" }; assert.deepEqual(v(), [70000, 60000, 0, 10000]); assert.equal(N.resumo(db, ym).saiu, 60000);
+  assert.deepEqual(["2027-02", "2027-03", "2027-06"].map(m => N.emParcelas(db, "x", m)), [60000, 20000, 0]);
+  x.arq = true; assert.equal(N.emParcelas(db, "x", ym), 0); assert.equal(N.emParcelas(db, "cat-dividas", ym), 65000); x.arq = false;
+  delete db.cel.cat; db.l = { id: "l", k: "lanc", data: "2026-11-01", ref: "2026-12", valor: 20000, cat: "x", meio: "Crédito", parc: "cel" }; assert.equal(N.catDaParcela(db, db.cel), "x"); // importada antes desta versão
+});
+test("com parcelas em qualquer categoria, a sugestão ainda fecha a conta", () => {
+  let s = 7; const r = n => (s = s * 48271 % 2147483647) % n;
+  for (let i = 0; i < 1500; i++) {
+    const ym = "2027-01", cs = N.PADRAO.filter(c => c.tipo === "gasto").map(c => c.id), db = mapa(...Array.from({ length: r(6) }, (_, j) => ({ id: "d" + j, k: "divida", nome: "p", valor: r(60000), n: 1 + r(9), inicio: "2026-12", cat: cs[r(cs.length + 1)], compra: !r(2), cartao: !r(3) }))), renda = 300000 + r(600000), min = Math.ceil(renda / 10);
+    const { lim } = N.sugerir(db, ym, { renda, base: renda, min, parcial: false, hoje: "2027-01-04" }), a = N.areas(db, lim, ym);
+    assert.equal(Object.values(lim).reduce((n, v) => n + v, 0) + N.comprometido(db, ym), renda); assert.equal(Object.values(a).reduce((n, v) => n + v, 0), renda); assert.ok(Object.values(lim).every(v => v >= 0));
+  }
+});

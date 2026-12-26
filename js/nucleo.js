@@ -53,7 +53,7 @@ export const brl = c => "R$\u00a0" + reais(c);
 
 // ---- categorias -------------------------------------------------------------------------------
 export const PADRAO = [
-  ["doacao", "Doação", "doacao"], ["casa", "Casa", "gasto"], ["familia", "Família", "gasto"], ["dividas", "Dívidas e parcelas", "dividas"],
+  ["doacao", "Doação", "doacao"], ["casa", "Casa", "gasto"], ["familia", "Família", "gasto"], ["dividas", "Outras parcelas", "dividas"],
   ["investimento", "Investimento", "investimento"], ["mercado", "Mercado", "gasto"], ["lanchonete", "Lanchonete", "gasto"],
   ["transporte", "Transporte", "gasto"], ["saude", "Saúde", "gasto"], ["diversao", "Diversão", "gasto"], ["imprevistos", "Imprevistos", "gasto"],
 ].map(([id, nome, tipo], ordem) => ({ id: "cat-" + id, k: "cat", nome, tipo, ordem, u: 0 }));
@@ -116,13 +116,20 @@ export function ligarCartao(db, venc) {
 
 // ---- dívidas e parcelas -----------------------------------------------------------------------
 // {nome, valor (da parcela), n, inicio: ciclo da 1ª, compra?: true, quitada?: data}. Numa compra feita no app, a 1ª parcela
-// já desconta da categoria escolhida; da 2ª em diante ela entra em "Dívidas e parcelas".
+// já desconta da categoria como registro; da 2ª em diante, cada parcela conta na categoria dela (`cat`) todo mês.
+// Sem categoria, ou se ela foi arquivada, a parcela fica em "Outras parcelas". No plano, `limites` guarda só o valor além das parcelas.
 export function parcelaEm(d, ym) {
   const i = difMes(d.inicio, ym);
   if (i < 0 || i >= d.n || (d.quitada && ym > cicloDe(d.quitada))) return null;
   return { i, faltam: d.n - i, valor: d.valor };
 }
 export const parcelasDo = (db, ym) => lista(db, "divida").map(d => ({ d, ...parcelaEm(d, ym) })).filter(x => x.valor && !(x.d.compra && x.i === 0));
+export function catDaParcela(db, d) {
+  const c = db[d.cat || d.compra && Object.values(db).find(l => l.parc === d.id && !l.del)?.cat]; // compra registrada antes de a parcela guardar a categoria
+  return c && !c.del && !c.arq && c.tipo === "gasto" ? c.id : "cat-dividas";
+}
+export const parcelasDa = (db, id, ym) => parcelasDo(db, ym).filter(x => catDaParcela(db, x.d) === id);
+export const emParcelas = (db, id, ym) => parcelasDa(db, id, ym).reduce((n, x) => n + x.valor, 0);
 export const comprometido = (db, ym) => parcelasDo(db, ym).reduce((n, x) => n + x.valor, 0);
 export const saldoDivida = (d, ym) => { if (d.quitada) return 0; const i = Math.max(0, difMes(d.inicio, ym)); return Math.max(0, d.n - i) * d.valor; };
 export const ultimaParcela = d => addMes(d.inicio, d.n - 1);
@@ -156,9 +163,9 @@ export function pagamentos(db, ym) {
   const dividas = parcelasDo(db, ym).filter(x => !noCartao(x.d)).map(({ d, faltam, valor }) => ({ id: d.id, k: "divida", tipo: "divida", nome: d.nome, valor, faltam, n: d.n, em: vivo(db, pgId(ym, d.id))?.data, pago: parcelaPaga(db, d, ym), fixo: !!d.quitada }));
   // O que o plano separou numa categoria do jeito "conta" também é um pagamento, mesmo sem conta cadastrada.
   const doPlano = !plano(db, ym) ? [] : cats(db).filter(c => jeito(c) === "conta").flatMap(c => {
-    const suas = contas.filter(x => x.cat === c.id), p = vivo(db, pgId(ym, c.id)), g = gasto(db, c, ym), l = { id: c.id, k: "plano", tipo: "plano", nome: c.nome, cat: c.id, divide: suas.length > 0 };
+    const suas = contas.filter(x => x.cat === c.id), p = vivo(db, pgId(ym, c.id)), g = lancado(db, c, ym), l = { id: c.id, k: "plano", tipo: "plano", nome: c.nome, cat: c.id, divide: suas.length > 0 };
     if (p) return [{ ...l, valor: p.valor, em: p.data, pago: true, fixo: false }];
-    const falta = limite(db, c, ym) - g - soma(suas.filter(x => !x.pago).map(x => x.valor)), avulso = g - soma(suas.filter(x => x.pago).map(x => x.valor));
+    const falta = planejado(db, c, ym) - g - soma(suas.filter(x => !x.pago).map(x => x.valor)), avulso = g - soma(suas.filter(x => x.pago).map(x => x.valor));
     return falta > 0 ? [{ ...l, valor: falta, pago: false, fixo: false }] : avulso > 0 ? [{ ...l, valor: avulso, pago: true, fixo: true }] : []; // avulso: registrado sem usar o check
   });
   return { linhas: [...doa, ...doPlano, ...contas.filter(c => c.tipo === "conta"), ...dividas, ...fats, ...contas.filter(c => c.tipo === "fatura")], semDestino: resto };
@@ -181,22 +188,23 @@ export function resumo(db, ym) {
   return { base, saiu, tenho, pagar, investir, resto: tenho - pagar - investir };
 }
 // Sem plano no mês não há limite de onde separar.
-export const reservado = (db, cat, ym) => plano(db, ym) ? emAberto(db, cat, ym) : 0;
+export const reservado = (db, cat, ym) => plano(db, ym) ? emAberto(db, cat, ym) + parcelasDa(db, cat.id, ym).filter(x => !jaSaiu(db, x, ym)).reduce((n, x) => n + x.valor, 0) : 0;
 export const emAberto = (db, cat, ym) => pagamentos(db, ym).linhas.filter(x => x.tipo === "conta" && !x.pago && x.cat === cat.id).reduce((n, x) => n + x.valor, 0);
 export const contasNaCategoria = (db, id, ym) => contasDe(db, ym).filter(c => c.cat === id).reduce((n, c) => n + valorConta(db, c, ym), 0);
 
 // ---- limites ----------------------------------------------------------------------------------
-export const limite = (db, cat, ym) => cat.tipo === "dividas" ? comprometido(db, ym) : plano(db, ym)?.limites[cat.id] || 0;
+const planejado = (db, cat, ym) => plano(db, ym)?.limites[cat.id] || 0, jaSaiu = (db, x, ym) => noCartao(x.d) || parcelaPaga(db, x.d, ym);
+export const limite = (db, cat, ym) => planejado(db, cat, ym) + emParcelas(db, cat.id, ym);
+const lancado = (db, cat, ym) => lista(db, "lanc").filter(l => l.cat === cat.id && cicloLanc(l) === ym).reduce((n, l) => n + l.valor, 0);
 export function gasto(db, cat, ym) {
-  if (cat.tipo === "dividas") return parcelasDo(db, ym).filter(x => noCartao(x.d) || parcelaPaga(db, x.d, ym)).reduce((n, x) => n + x.valor, 0);
   if (cat.tipo === "doacao") return doado(db, ym);
-  return lista(db, "lanc").filter(l => l.cat === cat.id && cicloLanc(l) === ym).reduce((n, l) => n + l.valor, 0);
+  return lancado(db, cat, ym) + parcelasDa(db, cat.id, ym).filter(x => jaSaiu(db, x, ym)).reduce((n, x) => n + x.valor, 0);
 }
 // O que dá para gastar de verdade: as contas ainda não pagas da categoria já ficam separadas.
 export const livre = (db, cat, ym) => limite(db, cat, ym) - gasto(db, cat, ym) - reservado(db, cat, ym);
 // Diversão é ritmo: vale o dia da compra, mesmo quando ela só será paga na próxima fatura.
 export const comprado = (db, cat, ym) => lista(db, "lanc").filter(l => l.cat === cat.id && (l.meio === "Crédito" ? cicloDe(l.data) : cicloLanc(l)) === ym).reduce((n, l) => n + l.valor, 0);
-export const curtir = (db, cat, ym) => limite(db, cat, ym) - comprado(db, cat, ym) - reservado(db, cat, ym);
+export const curtir = (db, cat, ym) => planejado(db, cat, ym) - comprado(db, cat, ym) - emAberto(db, cat, ym);
 const mesDaLista = l => l.meio === "Crédito" && l.ref || cicloDe(l.data);
 export const naProxima = (db, ym) => lista(db, "lanc").filter(l => cicloDe(l.data) === ym && mesDaLista(l) > ym).sort((a, b) => a.data === b.data ? b.c - a.c : a.data < b.data ? 1 : -1);
 export const lancDo = (db, ym) => lista(db, "lanc").filter(l => mesDaLista(l) === ym).sort((a, b) => a.data === b.data ? b.c - a.c : a.data < b.data ? 1 : -1);
@@ -217,10 +225,10 @@ const INV = "cat-investimento", cinco = v => Math.floor(Math.max(0, v) / 500) * 
 // Média dos últimos 3 meses inteiros. Cada mês vivido vale um terço: com 3, a sugestão é só a média real.
 export function media(db, c, ym) {
   const ms = [1, 2, 3].map(i => addMes(ym, -i)).filter(m => plano(db, m) && !plano(db, m).parcial);
-  return { n: ms.length, v: ms.length ? ms.reduce((n, m) => n + gasto(db, c, m), 0) / ms.length : 0 };
+  return { n: ms.length, v: ms.length ? ms.reduce((n, m) => n + lancado(db, c, m), 0) / ms.length : 0 };
 }
 const estimar = (padrao, m) => padrao * (1 - m.n / 3) + m.v * m.n / 3;
-export const jaUsado = (db, c, ym) => gasto(db, c, ym) + emAberto(db, c, ym); // abaixo disto o limite já nasceria estourado
+export const jaUsado = (db, c, ym) => lancado(db, c, ym) + emAberto(db, c, ym); // abaixo disto o limite já nasceria estourado (as parcelas vêm à parte)
 // Ordem: doação, contas e parcelas, essencial, e o que sobra meio a meio entre investimento e extras.
 export function sugerir(db, ym, { renda, base, min, parcial, hoje }) {
   const { ini, prox } = intervalo(ym), parte = parcial ? difDias(hoje, prox) / difDias(ini, prox) : 1, soma = (v, f) => v.reduce((n, x) => n + f(x), 0);
@@ -233,15 +241,15 @@ export function sugerir(db, ym, { renda, base, min, parcial, hoje }) {
   ess.forEach((c, i) => { lim[c.id] += cinco(quer[i] * k); });
   const resto = Math.max(0, folga - soma(ess, c => lim[c.id] - piso[c.id])), ant = addMes(ym, -1);
   const liberado = !parcial && db.inicio && ant >= cicloDe(db.inicio.data) ? Math.min(resto, Math.max(0, comprometido(db, ant) - parcelas)) : 0; // parcela que acabou: 70% vão para o investimento
-  const alvo = META.livre * renda * parte, curtir = Math.min(Math.max(0, alvo - soma(livres, c => piso[c.id])), (resto - liberado) / 2 + liberado * 0.3);
+  const alvo = META.livre * renda * parte, curtir = Math.min(Math.max(0, alvo - soma(livres, c => piso[c.id] + emParcelas(db, c.id, ym))), (resto - liberado) / 2 + liberado * 0.3);
   const w = livres.map(c => estimar((PESO_LIVRE[c.id] || 0.2) * alvo, media(db, c, ym))), tw = soma(w, x => x);
   livres.forEach((c, i) => { lim[c.id] += cinco(curtir * (tw ? w[i] / tw : 1 / livres.length)); });
   lim[INV] += resto - soma(livres, c => lim[c.id] - piso[c.id]); // os centavos e as sobras do arredondamento também
   return { lim, liberado, apertado: folga < 0 };
 }
 export function areas(db, lim, ym) {
-  const s = g => cats(db).filter(c => grupo(c) === g).reduce((n, c) => n + (lim[c.id] || 0), 0);
-  return { essencial: s("essencial") + comprometido(db, ym), investimento: lim[INV] || 0, livre: s("livre"), doacao: lim["cat-doacao"] || 0 };
+  const s = g => cats(db).filter(c => grupo(c) === g).reduce((n, c) => n + (lim[c.id] || 0) + emParcelas(db, c.id, ym), 0);
+  return { essencial: s("essencial") + emParcelas(db, "cat-dividas", ym), investimento: lim[INV] || 0, livre: s("livre"), doacao: lim["cat-doacao"] || 0 };
 }
 // Fecha a conta do plano. Sobra vai para o investimento; falta sai dos extras, depois do investimento, depois do essencial.
 export function acertar(db, ym, lim, falta, menos) {

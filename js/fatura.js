@@ -98,7 +98,7 @@ export function porLoja(itens) {
 export function registros(db, a, cat, ref, venc, paga) {
   const rs = a.novos.flatMap(x => {
     const falta = x.parc ? x.parc.n - x.parc.k + 1 : 1, did = "d-" + x.id, l = { id: x.id, k: "lanc", data: x.data, valor: x.valor, cat: cat(x), meio: "Crédito", desc: x.nome, loja: chaveLoja(x.nome), ref, fat: "fat-" + ref, del: undefined };
-    return falta > 1 ? [{ ...l, parc: did }, { id: did, k: "divida", nome: x.nome, valor: x.valor, n: falta, de: x.parc.k, inicio: ref, compra: true, del: undefined }] : [l];
+    return falta > 1 ? [{ ...l, parc: did }, { id: did, k: "divida", nome: x.nome, valor: x.valor, n: falta, de: x.parc.k, inicio: ref, compra: true, cat: l.cat, del: undefined }] : [l];
   });
   const f = vivo(db, "fat-" + ref);
   return [...rs, ...a.muda, { id: "fat-" + ref, k: "fatura", nome: "Fatura do cartão", ym: ref, venc, valor: a.total, paga: f?.paga || paga || undefined, del: undefined }];
