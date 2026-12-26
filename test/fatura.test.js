@@ -102,3 +102,7 @@ test("o que é diferente demais não vira pergunta", () => {
   const db = mapa(reg("a", "2026-12-10", 5000), reg("b", "2026-12-10", 800, { meio: "Pix" }), reg("c", "2026-12-10", 3000, { cat: "cat-doacao" }));
   assert.deepEqual(F.analisar(db, [it("1", "2026-12-10", 4400, "A"), it("2", "2026-12-14", 4990, "B"), it("3", "2026-12-10", 790, "C"), it("4", "2026-12-21", 5000, "D"), it("5", "2026-12-10", 3000, "E")], "2027-01").duvidas, []);
 });
+test("desvio: o palpite de uma categoria vai para outra, e a escolha da loja ainda vale mais", () => {
+  const db = mapa({ id: "x", k: "cat", nome: "Meu mercado", tipo: "gasto", ordem: 50 }, { id: F.idDesvio("cat-mercado"), k: "desvio", para: "x" }); assert.deepEqual(["Supermercado Z", "Drogaria 1"].map(n => F.categoria(db, n)), ["x", "cat-saude"]);
+  db[F.idLoja("Supermercado Z")] = { id: F.idLoja("Supermercado Z"), k: "loja", cat: "cat-mercado" }; assert.equal(F.categoria(db, "Supermercado Z"), "cat-mercado"); assert.equal(F.categoria(db, "Atacado W"), "x"); db.x.arq = true; assert.equal(F.categoria(db, "Atacado W"), "cat-mercado");
+});

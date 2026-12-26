@@ -58,11 +58,13 @@ export function memoria(db, chave) {
   const cs = [...new Set(lista(db, "lanc").filter(l => l.fat && l.id.startsWith("imp-") && (l.loja || chaveLoja(l.desc)) === chave).map(l => l.cat))];
   return cs.length ? { id: idLoja(chave), k: "loja", cat: cs.length === 1 ? cs[0] : "", varia: cs.length > 1, del: undefined } : null;
 }
+// "desvio-categoria": quem usa Mercado só para o rateio de casa, por exemplo, manda o palpite de mercado para outra categoria.
+export const idDesvio = cat => "desvio-" + cat, temPalpite = cat => PALPITES.some(([id]) => id === cat);
 // A categoria que você já escolheu para a loja vem antes do palpite pelo nome.
 export function categoria(db, nome) {
   if (varia(db, nome)) return "";
-  const serve = id => { const c = vivo(db, id); return c && !c.arq && c.tipo === "gasto" ? id : ""; }, k = chaveLoja(nome);
-  return serve(vivo(db, idLoja(nome))?.cat) || serve(PALPITES.find(([, r]) => r.test(k))?.[0]) || "";
+  const serve = id => { const c = vivo(db, id); return c && !c.arq && c.tipo === "gasto" ? id : ""; }, k = chaveLoja(nome), palpite = PALPITES.find(([, r]) => r.test(k))?.[0];
+  return serve(vivo(db, idLoja(nome))?.cat) || serve(vivo(db, idDesvio(palpite))?.para) || serve(palpite) || "";
 }
 
 // ---- comparar com o app -------------------------------------------------------------------------

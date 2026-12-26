@@ -107,7 +107,14 @@ function jFatura(ym) {
 function jCat(id, ym = atual()) {
   const c = cat(id), ls = N.lista(db(), "lanc").filter(l => l.cat === id && (l.ref || N.cicloDe(l.data)) === ym).sort((a, b) => a.data === b.data ? b.c - a.c : a.data < b.data ? 1 : -1);
   const ps = N.parcelasDa(db(), id, ym);
-  abrir(`<div class="pilha"><h2>${esc(c.nome)} em ${N.nomeMes(ym)}</h2><p>${brl(N.gasto(db(), c, ym))}${N.plano(db(), ym) ? ` de ${brl(N.limite(db(), c, ym))}${N.pote(db(), c, ym) ? `, mais ${brl(N.pote(db(), c, ym))} de antes` : ""}` : ""}</p><div>${ls.map(l => bt("editar", `<span><b>${esc(l.desc || c.nome)}</b><small>${N.diaMes(l.data)}, ${esc(l.meio)}</small></span><strong>${brl(l.valor)}</strong>`, "linha", l.id)).join("")}${ps.map(({ d, i, valor }) => bt("divida", `<span><b>${esc(d.nome)}</b><small>parcela ${(d.de || 1) + i} de ${(d.de || 1) - 1 + d.n}</small></span><strong>${brl(valor)}</strong>`, "linha", d.id)).join("")}${ls.length || ps.length ? "" : '<p class="suave">Nada registrado neste mês ainda.</p>'}</div>${ym === atual() ? bt("registrarEm", c.tipo === "investimento" ? "Registrar aporte" : c.tipo === "doacao" ? "Registrar doação" : "Registrar gasto", "bt", id) : ""}${N.plano(db(), ym) && ["gasto", "investimento"].includes(c.tipo) ? bt("mudarLimite", "Mudar o valor planejado", "bt oco", id + "|" + ym) : ""}${bt("fechar", "Fechar", "bt oco")}</div>`);
+  abrir(`<div class="pilha"><h2>${esc(c.nome)} em ${N.nomeMes(ym)}</h2><p>${brl(N.gasto(db(), c, ym))}${N.plano(db(), ym) ? ` de ${brl(N.limite(db(), c, ym))}${N.pote(db(), c, ym) ? `, mais ${brl(N.pote(db(), c, ym))} de antes` : ""}` : ""}</p><div>${ls.map(l => bt("editar", `<span><b>${esc(l.desc || c.nome)}</b><small>${N.diaMes(l.data)}, ${esc(l.meio)}</small></span><strong>${brl(l.valor)}</strong>`, "linha", l.id)).join("")}${ps.map(({ d, i, valor }) => bt("divida", `<span><b>${esc(d.nome)}</b><small>parcela ${(d.de || 1) + i} de ${(d.de || 1) - 1 + d.n}</small></span><strong>${brl(valor)}</strong>`, "linha", d.id)).join("")}${ls.length || ps.length ? "" : '<p class="suave">Nada registrado neste mês ainda.</p>'}</div>${ym === atual() ? bt("registrarEm", c.tipo === "investimento" ? "Registrar aporte" : c.tipo === "doacao" ? "Registrar doação" : "Registrar gasto", "bt", id) : ""}${N.plano(db(), ym) && ["gasto", "investimento"].includes(c.tipo) ? bt("mudarLimite", "Mudar o valor planejado", "bt oco", id + "|" + ym) : ""}${c.tipo === "gasto" && podeMover(id, ym).length ? bt("mover", "Passar compras para outra categoria", "bt oco", id + "|" + ym) : ""}${bt("fechar", "Fechar", "bt oco")}</div>`);
+}
+const podeMover = (id, ym) => N.lista(db(), "lanc").filter(l => l.cat === id && !l.conta && (l.ref || N.cicloDe(l.data)) === ym).sort((a, b) => b.valor - a.valor);
+function jMover(v) {
+  const [id, ym] = v.split("|"), c = cat(id), ls = podeMover(id, ym), fat = ls.some(l => l.fat);
+  abrir(`<form class="pilha" data-f="mover"><h2>Passar compras de ${esc(c.nome)}</h2><input type="hidden" name="v" value="${esc(v)}"><label class="campo">Para onde<select name="para"><option value="+">Nova categoria</option>${gastaveis().filter(x => x.id !== id).map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join("")}</select></label><label class="campo" id="mover-nome">Nome da nova categoria<input name="nome" maxlength="24" autocomplete="off" value="${esc((c.nome.slice(0, 14).trim() + " no cartão"))}"></label>
+    <div>${ls.map(l => `<label class="marca"><input type="checkbox" name="l:${esc(l.id)}" ${!fat || l.fat ? "checked" : ""}><span><b>${esc(l.desc || c.nome)}</b><br><span class="suave">${brl(l.valor)}, ${N.diaMes(l.data)}, ${esc(l.meio)}</span></span></label>`).join("")}</div>
+    ${Fat.temPalpite(id) ? `<label class="marca"><input type="checkbox" name="sempre" checked><span><b>Fazer o mesmo nas próximas faturas</b><br><span class="suave">O que o app sugeriria como ${esc(c.nome)} passa a ir para lá.</span></span></label>` : ""}<p class="erro"></p><button class="bt">Passar</button>${bt("fechar", "Cancelar", "bt oco")}</form>`);
 }
 function jLimite(v) {
   const [id, ym] = v.split("|"), c = cat(id), p = N.plano(db(), ym); if (!p) return;
@@ -573,7 +580,7 @@ addEventListener("hashchange", () => { fechar(); if (fase) return; const r = rot
 // ---- ações ------------------------------------------------------------------------------------
 const A = {
   fechar, inicio: () => { fase = "novo"; pintar(); }, jaUso: () => { fase = "nuvem"; pintar(); },
-  valor: v => { ui.valor = ui.valor === +v ? 0 : +v; pintar(); }, verCat: v => jCat(...v.split("|")), registrarEm: id => { ui.reg = novoReg({ cat: id }); ir("registrar"); }, pagarPlano: jPagarPlano, mudarLimite: jLimite, verFatura: jFatura, tirarFatura, cartao: jCartao, importar: () => importar(),
+  valor: v => { ui.valor = ui.valor === +v ? 0 : +v; pintar(); }, verCat: v => jCat(...v.split("|")), registrarEm: id => { ui.reg = novoReg({ cat: id }); ir("registrar"); }, pagarPlano: jPagarPlano, mudarLimite: jLimite, mover: jMover, verFatura: jFatura, tirarFatura, cartao: jCartao, importar: () => importar(),
   restoImp: () => { const m = ui.imp; for (const x of conferir().novos) if (!m.um[x.id]) { m.um[x.id] = "cat-imprevistos"; m.prov.add(x.id); } pintar(); },
   mesma: v => responder(v, true), outra: v => responder(v, false), mudarMesma: id => { delete ui.imp.mesma[id]; escolher([], ""); pintar(); },
   separarLoja: k => { ui.imp.sep[k] = true; escolher([], ""); pintar(); },
@@ -643,6 +650,15 @@ const F = {
   novoCodigo: async f => { const c = await B.trocarCodigo(f.senha); if (!c) return "Senha errada."; ui.codigo = c; fechar(); fase = "codigo"; pintar(); },
   divida: async f => { const valor = N.lerValor(f.valor), n = Math.round(+f.n); if (!valor) return "Escreva o valor da parcela."; if (!(n >= 1)) return "Escreva quantas parcelas."; por({ ...(db()[f.id] || {}), id: f.id || novoId("d"), k: "divida", nome: f.nome.trim(), valor, n, inicio: f.inicio, cat: f.cat, cartao: !!f.cartao, del: undefined }); fechar(); pintar(); },
   cartao: async f => { const d = Math.round(+f.venc); if (!(d >= 1 && d <= 31)) return "Escreva um dia de 1 a 31."; por(...N.ligarCartao(db(), d)); fechar(); pintar(); avisar("Vencimento salvo."); },
+  mover: async f => {
+    const [id, ym] = f.v.split("|"), ls = podeMover(id, ym).filter(l => f["l:" + l.id]), nome = (f.nome || "").trim(), nova = f.para === "+"; if (!ls.length) return "Marque pelo menos uma compra.";
+    if (nova && !nome) return "Escreva um nome."; if (nova && N.cats(db()).some(c => c.nome.toLowerCase() === nome.toLowerCase())) return "Já existe uma categoria com esse nome. Escolha na lista.";
+    const antes = { ...db() }, para = nova ? novoId("cat") : f.para;
+    por(...(nova ? [{ id: para, k: "cat", nome, tipo: "gasto", jeito: "mes", ordem: Math.max(...N.lista(db(), "cat").map(c => c.ordem)) + 1 }] : []), ...ls.flatMap(l => [{ ...l, cat: para }, ...(N.vivo(db(), l.parc) ? [{ ...db()[l.parc], cat: para }] : [])]), ...(f.sempre ? [{ id: Fat.idDesvio(id), k: "desvio", para, del: undefined }] : []));
+    aprender(ls.filter(l => l.fat).map(l => l.loja || Fat.chaveLoja(l.desc))); const mudou = Object.keys(db()).filter(x => db()[x] !== antes[x]);
+    fechar(); if (ym === atual()) ir("hoje"); else pintar();
+    avisar(`${ls.length} ${ls.length === 1 ? "compra passou" : "compras passaram"} para ${cat(para).nome}.`, () => { por(...mudou.filter(x => antes[x]).map(x => ({ ...antes[x] }))); tirar(...mudou.filter(x => !antes[x])); });
+  },
   limite: async f => {
     const [id, ym] = f.v.split("|"), p = N.plano(db(), ym), n = N.lerValor(f.valor), dif = n - (p.limites[id] || 0), lim = { ...p.limites, [id]: n }, o = f.outra; if (!dif) { fechar(); return; }
     if (o) { const tem = Math.max(0, (lim[o] || 0) - N.jaUsado(db(), cat(o), ym)); if (dif > tem) return `Em ${cat(o).nome} dá para tirar até ${brl(tem)}.`; lim[o] = (lim[o] || 0) - dif; }
@@ -689,6 +705,7 @@ document.addEventListener("input", e => {
   const t = e.target;
   if (t.id === "outro") { ui.valor = N.lerValor(t.value); $("#veredito").innerHTML = vereditoHtml(); document.querySelectorAll('[data-a="valor"]').forEach(b => b.setAttribute("aria-pressed", +b.dataset.v === ui.valor)); }
   if (t.id === "reg-desc") ui.reg.desc = t.value;
+  if (t.form?.dataset.f === "mover" && t.name === "para") $("#mover-nome").hidden = t.value !== "+";
   if (t.form?.dataset.f === "contracheque") $("#cc-liquido").innerHTML = liquidoHtml(lerCc(Object.fromEntries(new FormData(t.form))));
   if (ui.rasc && t.dataset.lim) { ui.rasc.mexeu = true; ui.rasc.ultimo = t.dataset.lim; ui.rasc.lim[t.dataset.lim] = lerPlano(t.value); totaisPlano(); }
   if (ui.rasc && (t.id === "p-sal" || t.id === "p-disp")) { const v = N.lerValor(t.value), sal = t.id === "p-sal"; ui.rasc[sal ? "sal" : "disp"] = v; if (!sal) ui.rasc.dispOk = /\d/.test(t.value); $("#continuar").disabled = sal ? !v : !ui.rasc.dispOk; }

@@ -287,11 +287,12 @@ export function acertar(db, ym, lim, falta, menos) {
   for (const c of [...g("livre"), ...cs.filter(c => c.id === INV), ...g("essencial")]) { const t = Math.min(f, Math.max(0, (r[c.id] || 0) - jaUsado(db, c, ym))); r[c.id] = (r[c.id] || 0) - t; f -= t; }
   return r;
 }
+// Categorias que a pessoa separou uma da outra ("desvio") não se cobrem.
 // De onde tirar para cobrir uma categoria que passou: primeiro outro extra, depois imprevistos, o resto do essencial, o que está guardado e, por último, o investimento.
 export function fontes(db, id, ym) {
   const falta = -livre(db, db[id], ym), ordem = c => c.id === "cat-imprevistos" ? 1 : jeito(c) === "sazonal" ? 3 : grupo(c) === "livre" ? 0 : grupo(c) ? 2 : 4;
   const preso = Object.fromEntries(pagamentos(db, ym).linhas.filter(x => x.tipo === "plano" && !x.pago).map(x => [x.cat, x.valor])); // conta que ainda vai ser paga não cobre outra
-  const v = cats(db).filter(c => c.id !== id && (c.tipo === "gasto" || c.id === INV)).map(c => ({ c, tem: (jeito(c) === "sazonal" ? disponivel : livre)(db, c, ym) - (preso[c.id] || 0) })).filter(x => x.tem > 0).sort((a, b) => ordem(a.c) - ordem(b.c) || b.tem - a.tem);
+  const v = cats(db).filter(c => c.id !== id && vivo(db, "desvio-" + c.id)?.para !== id && (c.tipo === "gasto" || c.id === INV)).map(c => ({ c, tem: (jeito(c) === "sazonal" ? disponivel : livre)(db, c, ym) - (preso[c.id] || 0) })).filter(x => x.tem > 0).sort((a, b) => ordem(a.c) - ordem(b.c) || b.tem - a.tem);
   const bastam = v.filter(x => x.tem >= falta);
   return (bastam.length ? bastam.slice(0, 2) : v.sort((a, b) => b.tem - a.tem).slice(0, 1)).map(x => ({ c: x.c, valor: Math.min(falta, x.tem) }));
 }
