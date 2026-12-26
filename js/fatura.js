@@ -68,26 +68,64 @@ export function categoria(db, nome) {
 // ---- comparar com o app -------------------------------------------------------------------------
 const perto = (a, b) => Math.abs(a - b) <= 5; // a divisão das parcelas pode variar centavos
 // novos: entram agora. ja: já estavam no app (muda: o que atualizar neles). estornos: compra e devolução na mesma fatura se anulam.
-export function analisar(db, itens, ref) {
+// duvidas: parecidas com algo anotado à mão; só quem comprou sabe. resp: {id do item: {l: id do registro, sim}}. Sem resposta, não entra em lugar nenhum.
+// sobras: anotadas no crédito para esta fatura, mas que não vieram nela.
+export function analisar(db, itens, ref, resp = {}) {
   const usados = new Set(), ja = [], novos = [], muda = [], soltos = [], fora = new Set(), total = itens.reduce((n, x) => n + x.valor, 0);
   for (const e of itens.filter(x => x.valor < 0)) {
     const c = itens.filter(x => x.valor === -e.valor && !fora.has(x)).sort((a, b) => (chaveLoja(b.nome) === chaveLoja(e.nome)) - (chaveLoja(a.nome) === chaveLoja(e.nome)))[0];
     fora.add(e); if (c && !vivo(db, c.id)) fora.add(c); else soltos.push(e);
   }
   const compras = itens.filter(x => x.valor > 0 && !fora.has(x)), feitos = lista(db, "lanc").filter(l => l.meio === "Crédito" && !l.conta), dividas = lista(db, "divida");
-  for (const x of compras) if (vivo(db, x.id)) { usados.add(x.id); ja.push(x); }
+  const donos = new Map(lista(db, "lanc").filter(l => l.imp).map(l => [l.imp, l.id])); // anotadas à mão que já foram achadas numa fatura
+  for (const x of compras) if (vivo(db, x.id) || donos.has(x.id)) { usados.add(x.id); usados.add(donos.get(x.id)); ja.push(x); }
   for (const x of compras.filter(x => !usados.has(x.id))) {
     if (x.parc) {
       const { k, n } = x.parc, ini = d => addMes(ref, (d.de || 1) - k);
       const d = dividas.find(d => !usados.has(d.id) && perto(d.valor, x.valor) && (d.compra ? (d.de || 1) - 1 + d.n === n && k > (d.de || 1) && [ini(d), addMes(ini(d), -1)].includes(d.inicio) : d.cartao && d.inicio <= ref && ref <= addMes(d.inicio, d.n - 1)));
       if (d) { usados.add(d.id); ja.push(x); if (d.compra && d.inicio !== ini(d)) muda.push({ ...d, inicio: ini(d) }); continue; }
     }
-    const l = feitos.filter(l => !usados.has(l.id) && !l.fat && Math.abs(difDias(l.data, x.data)) <= 3 && (l.parc ? x.parc?.k === 1 && vivo(db, l.parc)?.n === x.parc.n && perto(l.valor, x.valor) : l.valor === x.valor && !x.parc))
+    const l = feitos.filter(l => !usados.has(l.id) && !l.imp && (!l.fat || l.fat === "fat-" + ref && !l.id.startsWith("imp-")) && Math.abs(difDias(l.data, x.data)) <= 3 && (l.parc ? x.parc?.k === 1 && vivo(db, l.parc)?.n === x.parc.n && perto(l.valor, x.valor) : l.valor === x.valor && !x.parc))
       .sort((a, b) => Math.abs(difDias(a.data, x.data)) - Math.abs(difDias(b.data, x.data)))[0];
-    if (l) { usados.add(l.id); ja.push(x); muda.push({ ...l, ref, fat: "fat-" + ref }); if (l.parc && vivo(db, l.parc)) muda.push({ ...db[l.parc], inicio: ref }); continue; }
+    if (l) { usados.add(l.id); ja.push(x); muda.push({ ...l, ref, fat: "fat-" + ref, imp: x.id }); if (l.parc && vivo(db, l.parc)) muda.push({ ...db[l.parc], inicio: ref }); continue; }
     novos.push(x);
   }
-  return { novos, ja, muda, soltos, estornos: (fora.size - soltos.length) / 2, total };
+  const duvidas = pares(db, novos, usados).map(([x, l]) => ({ x, l, sim: resp[x.id]?.l === l.id ? resp[x.id].sim : undefined })), fica = new Set(duvidas.filter(d => d.sim !== false).map(d => d.x));
+  for (const { x, l } of duvidas.filter(d => d.sim)) {
+    usados.add(l.id); ja.push(x); const parc = l.parc && vivo(db, l.parc);
+    if (l.conta) { muda.push({ ...l, imp: x.id }); continue; } // o check da conta já registrou o gasto, no mês dela
+    muda.push({ ...l, valor: x.valor, meio: "Crédito", ref, fat: "fat-" + ref, imp: x.id, antes: { valor: l.valor, meio: l.meio, ref: l.ref || null, parc: parc?.valor } });
+    if (parc) muda.push({ ...parc, valor: x.valor, inicio: ref });
+  }
+  const emDuvida = new Set(duvidas.filter(d => d.sim === undefined).map(d => d.l.id)), sobras = feitos.filter(l => !l.fat && !l.imp && l.ref === ref && !usados.has(l.id) && !emDuvida.has(l.id)).sort((a, b) => a.data < b.data ? -1 : 1);
+  return { novos: novos.filter(x => !fica.has(x)), ja, muda, duvidas, sobras, soltos, estornos: (fora.size - soltos.length) / 2, total };
+}
+// Pares que merecem a pergunta "é a mesma compra?": valor arredondado, data mais distante, outra forma de pagamento ou conta fixa paga no cartão.
+function pares(db, novos, usados) {
+  const feitos = lista(db, "lanc").filter(l => !l.fat && !l.imp && !usados.has(l.id) && db[l.cat]?.tipo === "gasto"), ps = [];
+  for (const x of novos) for (const l of feitos) {
+    if (x.parc ? x.parc.k !== 1 || !l.parc || vivo(db, l.parc)?.n !== x.parc.n : l.parc) continue;
+    const dias = Math.abs(difDias(l.data, x.data)), dif = Math.abs(l.valor - x.valor), cartao = l.meio === "Crédito" || l.conta;
+    if (cartao ? dias <= 3 && dif <= Math.max(200, x.valor / 10) || dias <= 10 && !dif : dias <= 3 && !dif) ps.push([x, l, !cartao, dif / x.valor + dias / 100]);
+  }
+  const foi = new Set(); return ps.sort((a, b) => a[2] - b[2] || a[3] - b[3]).filter(([x, l]) => !foi.has(x) && !foi.has(l) && foi.add(x).add(l));
+}
+// O que fazer com uma sobra: "prox" passa para a fatura seguinte; "tirar" apaga, mas dá para voltar desfazendo a importação.
+export function mover(db, l, op, ref) {
+  const d = l.parc && vivo(db, l.parc);
+  if (op === "prox") return [{ ...l, ref: addMes(ref, 1) }, ...(d ? [{ ...d, inicio: addMes(ref, 1) }] : [])];
+  return op === "tirar" ? [l, ...(d ? [d] : [])].map(r => ({ ...r, del: true, tirada: "fat-" + ref })) : [];
+}
+// Como tudo era antes da importação: some o que veio dela e volta o que foi anotado à mão.
+export function desfazer(db, ref) {
+  const f = "fat-" + ref, some = [f], volta = [];
+  for (const l of lista(db, "lanc").filter(l => l.fat === f)) {
+    if (l.id.startsWith("imp-")) { some.push(l.id, ...(vivo(db, l.parc) ? [l.parc] : [])); continue; }
+    const a = l.antes; volta.push({ ...l, ...(a ? { valor: a.valor, meio: a.meio, ref: a.ref || undefined } : {}), fat: undefined, imp: undefined, antes: undefined });
+    if (a?.parc && vivo(db, l.parc)) volta.push({ ...db[l.parc], valor: a.parc });
+  }
+  volta.push(...Object.values(db).filter(r => r.del && r.tirada === f).map(r => ({ ...r, del: undefined, tirada: undefined })));
+  return { some, volta };
 }
 // Uma linha por loja, das que mais pesam para as que menos pesam.
 export function porLoja(itens) {

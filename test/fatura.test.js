@@ -42,7 +42,7 @@ test("importar duas vezes não duplica, e o estorno anula a compra", () => {
 test("reconhece o que foi registrado à mão, e passa para o mês da fatura", () => {
   const db = mapa({ id: "m", k: "lanc", data: "2026-12-26", valor: 5000, cat: "cat-diversao", meio: "Crédito" }, { id: "px", k: "lanc", data: "2026-12-26", valor: 7000, cat: "cat-diversao", meio: "Pix" }, { id: "p1", k: "lanc", data: "2026-12-27", valor: 3334, cat: "cat-diversao", meio: "Crédito", parc: "dv" }, { id: "dv", k: "divida", nome: "Tênis", valor: 3333, n: 3, inicio: "2026-12", compra: true });
   const a = importar(db, F.ler(ofx(trn("1", "2026-12-27", "-50.00", "Cinema"), trn("2", "2026-12-26", "-50.00", "Outro"), trn("3", "2026-12-26", "-70.00", "Bar"), trn("4", "2026-12-28", "-33.34", "Tenis - Parcela 1/3"))).itens, "2027-01", "2027-01-07");
-  assert.deepEqual([a.ja.map(x => x.valor), a.novos.map(x => x.nome)], [[5000, 3334], ["Outro", "Bar"]]); // o Pix de 70 não é a compra de 70 no cartão
+  assert.deepEqual([a.ja.map(x => x.valor), a.novos.map(x => x.nome), a.duvidas.map(d => [d.x.nome, d.l.id])], [[5000, 3334], ["Outro"], [["Bar", "px"]]]); // o Pix de 70 pode não ser a compra de 70 no cartão: pergunta
   assert.deepEqual([db.m.ref, db.p1.ref, db.dv.inicio], ["2027-01", "2027-01", "2027-01"]); assert.equal(N.gasto(db, db["cat-diversao"], "2026-12"), 7000); assert.equal(N.comprometido(db, "2027-02"), 3333);
 });
 test("cartão: a compra conta no mês em que a fatura é paga", () => {
@@ -77,4 +77,28 @@ test("com parcelas em qualquer categoria, a sugestão ainda fecha a conta", () =
     const { lim } = N.sugerir(db, ym, { renda, base: renda, min, parcial: false, hoje: "2027-01-04" }), a = N.areas(db, lim, ym);
     assert.equal(Object.values(lim).reduce((n, v) => n + v, 0) + N.comprometido(db, ym), renda); assert.equal(Object.values(a).reduce((n, v) => n + v, 0), renda); assert.ok(Object.values(lim).every(v => v >= 0));
   }
+});
+const it = (id, data, valor, nome, parc = null) => ({ id: "imp-" + id, data, valor, nome, parc }), reg = (id, data, valor, o = {}) => ({ id, k: "lanc", data, valor, cat: "cat-lanchonete", meio: "Crédito", desc: id, ref: "2027-01", ...o });
+test("anotada à mão e importada duas vezes continua uma só", () => {
+  const db = mapa(reg("m", "2026-12-10", 5000)), its = [it("1", "2026-12-10", 5000, "Loja")];
+  for (let i = 0; i < 3; i++) assert.deepEqual([importar(db, its, "2027-01", "2027-01-07").novos.length, N.lista(db, "lanc").length], [0, 1]);
+  delete db.m.imp; assert.equal(importar(db, its, "2027-01", "2027-01-07").novos.length, 0); assert.equal(db.m.imp, "imp-1"); // importada antes desta versão
+});
+test("é a mesma compra? pergunta o parecido, junta ou separa, e desfaz", () => {
+  const novo = () => mapa({ id: "cartao", k: "cartao", venc: 7 }, reg("doce", "2026-12-10", 5000), reg("pix", "2026-12-12", 3000, { meio: "Pix", ref: undefined }), reg("longe", "2026-12-02", 1500), reg("net", "2026-12-11", 5590, { conta: "ct", meio: "conta do mês", ref: "2026-12" }), reg("tenis", "2026-12-14", 20000, { parc: "dt" }), { id: "dt", k: "divida", valor: 20000, n: 3, inicio: "2027-01", compra: true },
+    reg("nada", "2026-12-15", 9900), reg("tarde", "2026-12-29", 700));
+  const its = [it("1", "2026-12-11", 4987, "Loja A"), it("2", "2026-12-12", 3000, "Loja B"), it("3", "2026-12-09", 1500, "Loja C"), it("4", "2026-12-12", 5590, "Loja D"), it("5", "2026-12-15", 19990, "Loja E", { k: 1, n: 3 }), it("6", "2026-12-15", 4000, "Loja F")];
+  let db = novo(), a = F.analisar(db, its, "2027-01"); const p = a.duvidas.map(d => [d.x.nome.slice(-1), d.l.id]).sort();
+  assert.deepEqual(p, [["A", "doce"], ["B", "pix"], ["C", "longe"], ["D", "net"], ["E", "tenis"]]); assert.deepEqual([a.novos.map(x => x.nome), a.ja.length, a.sobras.map(l => l.id)], [["Loja F"], 0, ["nada", "tarde"]]);
+  const resp = sim => Object.fromEntries(a.duvidas.map(d => [d.x.id, { l: d.l.id, sim }])), ir = sim => { const r = F.analisar(db, its, "2027-01", resp(sim)); aplicar(db, F.registros(db, r, () => "cat-mercado", "2027-01", "2027-01-07", null)); return r; };
+  const antes = JSON.stringify(novo()), v = id => [db[id].valor, db[id].meio, db[id].ref, db[id].cat]; ir(true);
+  assert.deepEqual([v("doce"), v("pix"), v("net")], [[4987, "Crédito", "2027-01", "cat-lanchonete"], [3000, "Crédito", "2027-01", "cat-lanchonete"], [5590, "conta do mês", "2026-12", "cat-lanchonete"]]); assert.deepEqual([db.dt.valor, N.gasto(db, db["cat-mercado"], "2027-01")], [19990, 4000]);
+  const b = F.analisar(db, its, "2027-01"); assert.deepEqual([b.novos.length, b.duvidas.length, b.ja.length], [0, 0, 6]); // de novo: nada muda
+  aplicar(db, F.mover(db, db.nada, "tirar", "2027-01")); aplicar(db, F.mover(db, db.tarde, "prox", "2027-01")); assert.deepEqual([!!db.nada.del, db.tarde.ref], [true, "2027-02"]); db.tarde.ref = "2027-01";
+  db = JSON.parse(JSON.stringify(db)); const { some, volta } = F.desfazer(db, "2027-01"); aplicar(db, volta); for (const id of some) delete db[id]; delete db.net.imp; assert.deepEqual(JSON.parse(JSON.stringify(db)), JSON.parse(antes));
+  db = novo(); assert.equal(ir(false).novos.length, 6); assert.deepEqual([v("doce")[0], N.lista(db, "lanc").length], [5000, 13]);
+});
+test("o que é diferente demais não vira pergunta", () => {
+  const db = mapa(reg("a", "2026-12-10", 5000), reg("b", "2026-12-10", 800, { meio: "Pix" }), reg("c", "2026-12-10", 3000, { cat: "cat-doacao" }));
+  assert.deepEqual(F.analisar(db, [it("1", "2026-12-10", 4400, "A"), it("2", "2026-12-14", 4990, "B"), it("3", "2026-12-10", 790, "C"), it("4", "2026-12-21", 5000, "D"), it("5", "2026-12-10", 3000, "E")], "2027-01").duvidas, []);
 });
