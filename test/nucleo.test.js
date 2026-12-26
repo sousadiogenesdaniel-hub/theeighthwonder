@@ -219,6 +219,31 @@ test("a linha da doação aparece, some do pendente e volta se entrar mais dinhe
 });
 test("a situação do mês fecha: o que tenho é igual a pagar, investir e o resto", () => {
   const ym = "2027-01", db = mapa(sal(ym, 600000), { id: "plano-" + ym, k: "plano", limites: { "cat-doacao": 60000, "cat-casa": 150000, "cat-investimento": 180000, "cat-mercado": 100000, "cat-diversao": 110000 } }, lanc("a", "2027-01-05", 30000, "mercado"), lanc("b", "2027-01-05", 80000, "investimento"), { id: "ap", k: "conta", nome: "Fundo", cat: "cat-investimento", valor: 50000, inicio: ym, c: 1 });
-  assert.deepEqual(N.resumo(db, ym), { base: 600000, saiu: 110000, tenho: 490000, pagar: 210000, investir: 100000, resto: 180000 });
+  assert.deepEqual(N.resumo(db, ym), { base: 600000, veio: 0, saiu: 110000, tenho: 490000, pagar: 210000, investir: 100000, sazonal: 0, resto: 180000 });
   assert.equal(N.livre(db, db["cat-mercado"], ym) + N.livre(db, db["cat-diversao"], ym), 180000);
+});
+
+const saz = (id, o = {}) => ({ id, k: "cat", nome: id, tipo: "gasto", jeito: "sazonal", ordem: 50, acumula: "2027-01", ...o }), pl = (ym, limites) => ({ id: "plano-" + ym, k: "plano", ym, limites });
+test("sazonal: a sobra passa para os meses seguintes, e o que passou não vira dívida", () => {
+  const db = mapa(saz("r"), ...["2027-01", "2027-02", "2027-03", "2027-04", "2027-05"].flatMap(m => [sal(m, 500000), pl(m, { r: 14000 })])), v = m => N.pote(db, db.r, m), g = (id, data, valor) => { db[id] = { id, k: "lanc", data, valor, cat: "r", meio: "Pix" }; };
+  assert.deepEqual(["2026-12", "2027-01", "2027-02", "2027-03"].map(v), [0, 0, 14000, 28000]); assert.equal(N.livre(db, db.r, "2027-03"), 42000);
+  g("a", "2027-03-10", 40000); assert.deepEqual([N.livre(db, db.r, "2027-03"), v("2027-04"), N.jaUsado(db, db.r, "2027-03")], [2000, 2000, 12000]);
+  g("b", "2027-04-10", 20000); assert.deepEqual([N.livre(db, db.r, "2027-04"), v("2027-05")], [-4000, 0]);
+  const r = N.resumo(db, "2027-03"); assert.deepEqual([r.base, r.veio, r.saiu, r.tenho, r.sazonal], [500000, 28000, 40000, 488000, 2000]); assert.equal(r.tenho, r.pagar + r.investir + r.sazonal + r.resto);
+  db.a.valor = 10000; assert.equal(v("2027-04"), 32000); // corrigir o passado corrige o guardado
+  db.c = { id: "c", k: "lanc", data: "2027-02-20", ref: "2027-03", valor: 5000, cat: "r", meio: "Crédito" }; assert.deepEqual([N.livre(db, db.r, "2027-02"), N.disponivel(db, db.r, "2027-02")], [28000, 23000]);
+});
+test("sazonal: tirar do guardado e encerrar não criam nem somem com dinheiro", () => {
+  const db = mapa(saz("r"), sal("2027-01", 500000), pl("2027-01", { r: 20000 }), sal("2027-02", 500000), pl("2027-02", { r: 5000 })), ym = "2027-02", antes = N.resumo(db, ym);
+  const x = N.resgatar(db, db.r, ym, 8000); db[x.id] = x; assert.deepEqual([N.pote(db, db.r, ym), N.basePlano(db, ym), N.resumo(db, ym).tenho, N.resumo(db, ym).base], [12000, 508000, antes.tenho, 500000]);
+  for (const r of N.encerrarPote(db, db.r, ym)) db[r.id] = r; db.r.jeito = "mes"; assert.deepEqual([N.pote(db, db.r, ym), N.pote(db, db.r, "2027-03"), db[x.id].valor, N.resumo(db, ym).tenho], [0, 0, 20000, antes.tenho]); assert.deepEqual(N.encerrarPote(db, db.r, ym), []);
+});
+test("sazonal: a sugestão repete o que você guarda, fecha a conta e é o último a cobrir os extras", () => {
+  const db = mapa(saz("r"), saz("p", { ordem: 51 }), sal("2026-12", 600000), pl("2026-12", { r: 20000, p: 10000 })), { lim } = cheio(db);
+  assert.equal(Object.values(lim).reduce((n, x) => n + x, 0), 600000); assert.ok(lim.r > lim.p && lim.p > 0); assert.ok(Math.abs(lim.r / lim.p - 2) < .3);
+  const d = mapa(saz("r"), pl("2027-01", { r: 90000 }), pl("2027-02", { r: 0, "cat-diversao": 1000, "cat-mercado": 9000 }), lanc("x", "2027-02-10", 5000, "diversao")); assert.deepEqual(N.fontes(d, "cat-diversao", "2027-02").map(f => f.c.id), ["cat-mercado", "r"]);
+});
+test("sazonal: cinco anos de registros continuam rápidos", () => {
+  const rs = []; for (let i = 0; i < 3600; i++) rs.push(lanc("l" + i, N.addDias("2027-01-04", i / 2 | 0), 1000, i % 3 ? "mercado" : "saude"));
+  const ms = Array.from({ length: 60 }, (_, i) => N.addMes("2027-01", i)), db = mapa(...rs, ...["a", "b", "c", "d", "e", "f"].map(x => saz(x)), ...ms.flatMap(m => [sal(m, 1), pl(m, { a: 100 })])), t = performance.now(); N.resumo(db, "2031-12"); const gasto = performance.now() - t; assert.equal(N.pote(db, db.a, "2031-12"), 5900); assert.ok(gasto < 600, "resumo levou " + Math.round(gasto) + " ms"); console.log("resumo após 5 anos:", Math.round(gasto), "ms");
 });
