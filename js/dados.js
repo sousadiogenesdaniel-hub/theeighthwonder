@@ -79,6 +79,12 @@ export function por(...rs) {
   const p = persistir(); ouvintes.forEach(f => f());
   return p;
 }
+// Registros criados pela conversão da versão 1: valem menos que qualquer edição, feita aqui ou no outro aparelho.
+export function semear(rs) {
+  for (const r of rs) if (!D.db[r.id]?.u) D.db[r.id] = { c: 1, ...r, u: 1 };
+  const p = persistir(); ouvintes.forEach(f => f());
+  return p;
+}
 export const tirar = (...ids) => por(...ids.filter(id => D.db[id]).map(id => ({ id, k: D.db[id].k, del: true })));
 
 // ---- pacote que vai para a nuvem ou para o arquivo de backup: só conteúdo embaralhado
