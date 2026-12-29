@@ -40,7 +40,16 @@ const fechar = () => janela.open && janela.close();
 janela.addEventListener("click", e => e.target === janela && fechar());
 
 // ---- contas e outros ----------------------------------------------------------------------------
-const CORES = { contas: "#f2a48f", outros: "#f7d488", falta: "#8fd0ee", depois: "#dcee9c" };
+const CORES = { investimento: "#f5b81f", doacao: "#c9b8f0", outro: "#8f9f97", contas: "#ee7a63", falta: "#8fd0ee", depois: "#dcee9c" };
+const GRUPOS = [["investimento", "Investimentos"], ["doacao", "Doações"], ["outro", "Outros"]];
+// Investimentos, doações e outros, um por um, só os que existem no mês.
+const porDestino = ls => GRUPOS.map(([k, t]) => [t, ls.filter(x => x.destino === k), CORES[k]]).filter(g => g[1].length);
+// O quanto vai para investimento fica sempre à vista no topo, com ou sem check.
+function investeHtml(outros, entra, previsto) {
+  const ls = outros.filter(x => x.destino === "investimento"), v = N.soma(ls, x => x.valor), feito = N.soma(ls.filter(x => x.pago), x => x.valor);
+  const diz = [!v ? "nada separado neste mês" : previsto && !feito ? "" : feito === v ? "já investido" : feito ? `${brl(feito)} já investidos` : "ainda sem check", v && entra ? `${porCento(v / entra)} do que ${previsto ? "deve entrar" : "entrou"}` : ""].filter(Boolean).join(", ");
+  return `<div class="investe"><i></i><span><b>Investimentos</b><small>${diz}</small></span><strong>${brl(v)}</strong></div>`;
+}
 function sub(x) {
   if (x.quitada) return "quitada";
   const fat = x.sep && x.bruto ? `${x.aprox ? "cerca de" : "fatura de"} ${brl(x.bruto)}, menos ${brl(x.sep)} em parcelas separadas` : "";
@@ -48,17 +57,21 @@ function sub(x) {
   return [parc, x.cartao ? "no cartão" : "", fat, pagou || (x.aprox ? x.valor || x.sep ? x.pelaFatura ? "estimativa pela última fatura" : "varia: este foi o último valor" : "varia: toque para pôr o valor" : x.tipo === "variavel" ? "varia" : x.tipo === "unica" ? "só neste mês" : parc ? "" : "todo mês")].filter(Boolean).join(", ");
 }
 const linhaPg = x => `<div class="linha pg ${x.pago ? "feito" : ""}">${bt("marcar", `<i>${x.pago ? svg(I.check) : ""}</i>`, "check", x.id, `role="checkbox" aria-checked="${x.pago}" aria-label="${esc(x.nome)}, ${brl(x.valor)}"`)}${bt("mudar", `<b>${esc(x.nome)}</b><small>${sub(x)}</small>`, "pg-nome", x.id)}<strong>${x.aprox ? x.valor ? `<span class="aprox">≈ ${brl(x.valor)}</span>` : "" : brl(x.valor)}</strong></div>`;
+function outrosHtml(ls) { // uma lista só, separada pelo que cada um é
+  const gs = porDestino(ls);
+  return `<section class="outros">${gs.length ? gs.map(([t, l]) => { const falta = l.filter(x => !x.pago); return `<div><h2>${t}</h2><p class="suave">${falta.length ? `${l.length - falta.length} de ${l.length} ${t === "Doações" ? "feitas" : "feitos"}. ${falta.length === 1 ? "Falta" : "Faltam"} ${brl(N.soma(falta, x => x.valor))}.` : "Tudo feito."}</p>${l.map(x => linhaPg({ ...x, lista: "outros" })).join("")}</div>`; }).join("") : '<h2>Investimentos e doações</h2><p class="suave">Cadastre aqui o que você separa todo mês e marque quando fizer.</p>'}${bt("novoItem", "Adicionar investimento ou doação", "bt oco", "outros", 'style="margin-top:14px"')}</section>`;
+}
 function listaHtml(qual, titulo, vazio, add) {
   const ls = N.linhas(db(), ui.ym, qual).map(x => ({ ...x, lista: qual })), falta = ls.filter(x => !x.pago);
   return `<section><h2>${titulo}</h2><p class="suave" aria-live="polite">${!ls.length ? vazio : falta.length ? `${ls.length - falta.length} de ${ls.length} ${qual === "contas" ? "pagas" : "feitos"}. ${falta.length === 1 ? "Falta" : "Faltam"} ${brl(N.soma(falta, x => x.valor))}.` : qual === "contas" ? "Tudo pago." : "Tudo feito."}</p>${ls.map(linhaPg).join("")}${bt("novoItem", add, "bt oco", qual, 'style="margin-top:14px"')}</section>`;
 }
 function vContas() {
-  const p = N.placar(db(), ui.ym), mes = N.nomeMes(ui.ym), saiu = p.contas + p.outros, pend = ui.ym === atual() ? N.pendentes(db(), ui.ym) : [];
-  const partes = [["Contas pagas", p.contas, CORES.contas], ["Outros feitos", p.outros, CORES.outros], ["Ainda sem check", p.falta, CORES.falta], [p.depois >= 0 ? "Sobra depois de tudo" : p.entrou ? "Vai faltar" : "Vai precisar de", Math.abs(p.depois), CORES.depois]], boas = vivo("versao2") && !db().versao2.visto;
-  return `<div class="topo">${topoMes()}<div class="situacao"><div><p class="rotulo">${p.sobra < 0 ? "Já passou do que entrou" : `Sobra em ${mes}`}</p>${total(p.sobra)}<p>${p.entrou ? `Entraram ${brl(p.entrou)}, já saíram ${brl(saiu)}` : `Nenhuma receita em ${mes}. <a href="#receitas">Cadastrar</a>`}</p></div>
+  const p = N.placar(db(), ui.ym), mes = N.nomeMes(ui.ym), saiu = p.contas + p.outros, pend = ui.ym === atual() ? N.pendentes(db(), ui.ym) : [], outros = N.linhas(db(), ui.ym, "outros");
+  const partes = [...porDestino(outros).map(([t, ls, c]) => [`${t} ${t === "Doações" ? "feitas" : "feitos"}`, N.soma(ls.filter(x => x.pago), x => x.valor), c]), ["Contas pagas", p.contas, CORES.contas], ["Ainda sem check", p.falta, CORES.falta], [p.depois >= 0 ? "Sobra depois de tudo" : p.entrou ? "Vai faltar" : "Vai precisar de", Math.abs(p.depois), CORES.depois]], boas = vivo("versao2") && !db().versao2.visto;
+  return `<div class="topo">${topoMes()}<div class="situacao"><div><p class="rotulo">${p.sobra < 0 ? "Já passou do que entrou" : `Sobra em ${mes}`}</p>${total(p.sobra)}<p>${p.entrou ? `Entraram ${brl(p.entrou)}, já saíram ${brl(saiu)}` : `Nenhuma receita em ${mes}. <a href="#receitas">Cadastrar</a>`}</p>${investeHtml(outros, p.entrou)}</div>
     <div>${p.entrou && p.depois >= 0 ? `<div class="faixa" aria-hidden="true">${partes.filter(x => x[1] > 0).map(x => `<i style="flex-grow:${x[1]};background:${x[2]}"></i>`).join("")}</div>` : ""}<div class="legenda">${partes.map(([t, v, c]) => `<div><i style="background:${c}"></i><span>${t}</span><strong>${brl(v)}</strong></div>`).join("")}</div></div></div></div>
   <div class="corpo painel"><div class="avisos">${boas ? `<div class="cartao"><p><b>App novo, com os seus dados.</b> Suas contas, dívidas, receitas e a fatura já vieram para cá. O que você registrou antes está em Ajustes, para consulta.</p><div class="dupla"><a class="bt oco" href="#antigo">Ver os antigos</a>${bt("visto", "Entendi", "bt")}</div></div>` : ""}${pend.length ? `<div class="cartao"><p><b>Ficou sem check</b></p>${pend.map(x => bt("irMes", `${maiuscula(N.nomeMes(x.ym))}: ${plural(x.n, "item", "itens")}`, "linkb", x.ym)).join(" ")}</div>` : ""}</div>
-    ${listaHtml("contas", "Contas", "Internet, luz, a parte da casa: cadastre uma vez e só marque quando pagar.", "Adicionar conta")}${listaHtml("outros", "Outros", "Investimentos, doações e o que mais você quiser separar.", "Adicionar em Outros")}${pizzaHtml()}</div>`;
+    ${listaHtml("contas", "Contas", "Internet, luz, a parte da casa: cadastre uma vez e só marque quando pagar.", "Adicionar conta")}${outrosHtml(outros)}${pizzaHtml()}</div>`;
 }
 // Pizza: as 5 maiores categorias com cor e o resto numa fatia cinza. A lista embaixo tem todas, com valor e porcentagem.
 const FATIAS = ["#00855a", "#e39a1c", "#3b7dd8", "#d1553a", "#8a5cc7"], CINZA = "#a9b5af";
@@ -71,7 +84,7 @@ function pizzaSvg(gs, tot) {
 }
 function pizzaHtml() {
   const mes = N.nomeMes(ui.ym), e = Fat.porCategoria(db(), ui.ym); if (!e.total) return "";
-  return `<section class="gastos" id="gastos"><div><h2>Para onde vai o dinheiro</h2><p class="suave">As Contas de ${mes}, com e sem check: ${brl(e.total)}. O que está em Outros não entra.</p>${pizzaSvg(e.grupos, e.total)}
+  return `<section class="gastos" id="gastos"><div><h2>Para onde vai o dinheiro</h2><p class="suave">As Contas de ${mes}, com e sem check: ${brl(e.total)}. Investimentos e doações ficam fora.</p>${pizzaSvg(e.grupos, e.total)}
     ${e.importar ? `<p class="suave">Importe a fatura de ${mes} em <a href="#faturas">Faturas</a> para ela se dividir pelas categorias das compras.</p>` : ""}</div>
     <div>${e.sem.length ? `<p class="suave"><b>${e.sem.length === 1 ? "Falta a categoria de 1 conta" : `Faltam as categorias de ${e.sem.length} contas`}.</b> Escolha uma vez só: vale para todos os meses.</p>${e.sem.map(x => `<div class="linha loja"><span><b>${esc(x.nome)}</b></span>${escolha(x, "")}</div>`).join("")}` : ""}
     ${e.grupos.map((g, i) => abre("z|" + g.id, `<i class="cor" style="background:${i < 5 ? FATIAS[i] : CINZA}"></i><span><b>${esc(g.nome)}</b><small>${porCento(g.parte)}</small></span><strong>${brl(g.total)}</strong>`, () => g.itens.map(x => `<div class="linha"><span><b>${esc(x.nome)}</b></span><strong>${brl(x.valor)}</strong></div>`).join(""))).join("")}<a class="linkb espaco" href="#categorias">Mudar as categorias</a></div></section>`;
@@ -86,13 +99,14 @@ function lerGrupo(f) { // {erro} ou {grupo, rs: registros a gravar}
 const total1 = x => x && { ...x, valor: x.bruto ?? x.valor }, ajudaSep = x => x?.sep ? `<p class="suave">Escreva o total da fatura. O app tira sozinho ${brl(x.sep)}, que já aparece separado em Contas.</p>` : "";
 function jItem(id, qual) {
   const it = vivo(id), ym = ui.ym, mes = N.nomeMes(ym), x = total1(it && N.linhas(db(), ym, it.lista).find(l => l.id === id)), tipo = it?.tipo || (qual === "outros" ? "variavel" : "fixa"), q = it?.lista || qual;
-  abrir(`<form class="pilha" data-f="item"><h2>${it ? "Mudar" : q === "contas" ? "Nova conta" : "Novo em Outros"}</h2><input type="hidden" name="id" value="${esc(it ? id : "")}"><input type="hidden" name="ym" value="${ym}">
+  abrir(`<form class="pilha" data-f="item"><h2>${it ? "Mudar" : q === "contas" ? "Nova conta" : "Novo investimento ou doação"}</h2><input type="hidden" name="id" value="${esc(it ? id : "")}"><input type="hidden" name="ym" value="${ym}">
     <label class="campo">Nome<input name="nome" required maxlength="40" autocomplete="off" placeholder="${q === "contas" ? "Internet, luz, aluguel…" : "Investimento, doação…"}" value="${esc(it?.nome)}"></label>
     <label class="campo">Como funciona<select name="tipo">${opcoes(Object.entries(N.TIPOS_ITEM), tipo)}</select></label>
     <label class="campo">Valor em ${mes}<input name="valor" inputmode="decimal" autocomplete="off" placeholder="${x?.aprox && x.valor ? (x.pelaFatura ? "cerca de " : "último: ") + reais(x.valor) : "0,00"}" value="${x && !x.aprox && x.valor ? reais(x.valor) : ""}"></label>${ajudaSep(x)}
     ${it ? `<label class="campo" id="vale" ${tipo === "fixa" ? "" : "hidden"}>O valor novo vale<select name="vale">${opcoes([["frente", `De ${mes} em diante`], ["so", `Só em ${mes}`]], "frente")}</select></label>` : ""}
     ${q !== "contas" ? "" : it && Fat.ehFatura(db(), it) ? '<p class="suave">A fatura se divide pelas categorias das compras, escolhidas em Faturas.</p>' : campoGrupo(it ? Fat.grupoConta(db(), it) : "")}
-    <label class="campo">Aparece em<select name="lista">${opcoes([["contas", "Contas"], ["outros", "Outros"]], q)}</select></label>
+    <label class="campo" id="campo-destino" ${q === "contas" ? "hidden" : ""}>Categoria<select name="destino">${opcoes(Object.entries(N.DESTINOS), it ? N.destino(db(), it) : "outro")}</select></label>
+    <label class="campo">Aparece em<select name="lista">${opcoes([["contas", "Contas"], ["outros", "Investimentos e doações"]], q)}</select></label>
     <p class="suave" id="ajuda-tipo">${AJUDA[tipo]}</p><p class="erro"></p><button class="bt">${it ? "Salvar" : "Adicionar"}</button>${it ? `${it.tipo === "unica" ? "" : bt("pular", `Não tem em ${mes}`, "bt oco", id)}${bt("apagarItem", it.tipo === "unica" ? "Apagar" : `Apagar de ${mes} em diante`, "bt perigo", id)}` : ""}${cancelar}</form>`);
 }
 const AJUDA = { fixa: "Todo mês ela volta sem check, com o mesmo valor.", variavel: "Todo mês ela volta sem check. Se ainda não sabe o valor, deixe vazio: o app pergunta quando você marcar.", unica: "Não volta no mês que vem." };
@@ -152,13 +166,13 @@ function jDebito(id) {
 }
 
 // ---- previsão -----------------------------------------------------------------------------------
-const PARTES = [["parcelas", "Dívidas e parcelas", "#f2a48f"], ["fixas", "Contas fixas", "#f7d488"], ["variam", "Contas que variam", "#8fd0ee"], ["outros", "Outros", "#c9b8f0"]];
+const PARTES = [["parcelas", "Dívidas e parcelas", CORES.contas], ["fixas", "Contas fixas", "#f7d488"], ["variam", "Contas que variam", CORES.falta]];
 function vPrevisao() {
   const ms = Array.from({ length: 12 }, (_, i) => N.prever(db(), N.addMes(atual(), i + 1))), p = ms[0], mes = N.nomeMes(p.ym), v = l => N.soma(l, x => x.valor), falta = p.sobra < 0;
-  const partes = [...PARTES.map(([k, t, c]) => [t, v(p[k]), c]), [falta ? p.entra ? "Vai faltar" : "Vai precisar de" : "Sobra", Math.abs(p.sobra), "#dcee9c"]], maior = Math.max(1, ...ms.map(x => Math.abs(x.sobra)));
-  return `<div class="topo"><div class="barra"><h1 style="font-size:20px">Previsão</h1><a class="icone" style="margin-right:-12px" href="#ajustes" aria-label="Ajustes">${svg(I.ajustes)}</a></div><div class="situacao"><div><p class="rotulo">${falta ? `Vai faltar em ${mes}` : `Deve sobrar em ${mes}`}</p>${total(Math.abs(p.sobra))}<p>${p.entra ? `Devem entrar ${brl(p.entra)} e sair ${brl(p.sai)}` : "Falta dizer quanto você deve receber."}</p>${p.entra ? bt("mesPrev", `Ajustar ${mes}`, "bt claro", p.ym) : bt("salarioPrev", "Mudar o salário previsto", "linkb", p.ym)}</div>
+  const partes = [...porDestino(p.outros).map(([t, l, c]) => [t, v(l), c]), ...PARTES.map(([k, t, c]) => [t, v(p[k]), c]), [falta ? p.entra ? "Vai faltar" : "Vai precisar de" : "Sobra", Math.abs(p.sobra), CORES.depois]], maior = Math.max(1, ...ms.map(x => Math.abs(x.sobra)));
+  return `<div class="topo"><div class="barra"><h1 style="font-size:20px">Previsão</h1><a class="icone" style="margin-right:-12px" href="#ajustes" aria-label="Ajustes">${svg(I.ajustes)}</a></div><div class="situacao"><div><p class="rotulo">${falta ? `Vai faltar em ${mes}` : `Deve sobrar em ${mes}`}</p>${total(Math.abs(p.sobra))}<p>${p.entra ? `Devem entrar ${brl(p.entra)} e sair ${brl(p.sai)}` : "Falta dizer quanto você deve receber."}</p>${investeHtml(p.outros, p.entra, true)}${p.entra ? bt("mesPrev", `Ajustar ${mes}`, "bt claro", p.ym) : bt("salarioPrev", "Mudar o salário previsto", "linkb", p.ym)}</div>
     <div>${p.entra && !falta ? `<div class="faixa" aria-hidden="true">${partes.filter(x => x[1] > 0).map(x => `<i style="flex-grow:${x[1]};background:${x[2]}"></i>`).join("")}</div>` : ""}<div class="legenda">${partes.map(([t, n, c]) => `<div><i style="background:${c}"></i><span>${t}</span><strong>${brl(n)}</strong></div>`).join("")}</div></div></div></div>
-  <div class="corpo"><h2>Mês a mês</h2><p class="suave">Toque em um mês para ver e mudar os valores dele.</p><div class="meses">${ms.map(x => bt("mesPrev", `<span class="barra"><b>${maiuscula(N.mesAno(x.ym))}</b><strong class="${x.sobra < 0 ? "alerta" : ""}">${brl(x.sobra)}</strong></span><span class="trilho"><i class="${x.sobra < 0 ? "passou" : ""}" style="width:${Math.abs(x.sobra) / maior * 100}%"></i></span><small>${brl(x.certo)} já comprometidos${x.acabam.length ? `. Acaba: ${esc(x.acabam.join(", "))}` : ""}</small>`, "orc", x.ym)).join("")}</div>
+  <div class="corpo"><h2>Mês a mês</h2><p class="suave">Toque em um mês para ver e mudar os valores dele.</p><div class="meses">${ms.map(x => bt("mesPrev", `<span class="barra"><b>${maiuscula(N.mesAno(x.ym))}</b><strong class="${x.sobra < 0 ? "alerta" : ""}">${brl(x.sobra)}</strong></span><span class="trilho"><i class="${x.sobra < 0 ? "passou" : ""}" style="width:${Math.abs(x.sobra) / maior * 100}%"></i></span><small>${brl(x.certo)} já comprometidos${(i => i ? `, ${brl(i)} para investir` : "")(v(x.outros.filter(o => o.destino === "investimento")))}${x.acabam.length ? `. Acaba: ${esc(x.acabam.join(", "))}` : ""}</small>`, "orc", x.ym)).join("")}</div>
     <p class="cartao" style="margin-top:14px">Somando os 12 meses: <strong>${brl(N.soma(ms, x => x.sobra))}</strong></p><p class="suave" style="margin-top:10px">As contas que variam repetem o último valor. 13º, férias e diárias só entram depois que você cadastrar em Receitas.</p></div>`;
 }
 
@@ -167,14 +181,14 @@ function vPrevisao() {
 const novoAjuste = ym => ({ ym, novos: {}, vale: "so" });
 function contaAjuste() {
   const { ym, novos, vale } = ui.aj, cent = Object.fromEntries(Object.entries(novos).filter(([, t]) => /\d/.test(t)).map(([id, t]) => [id, N.lerValor(t)])), rs = N.ajustar(db(), ym, cent, vale), ndb = { ...db(), ...Object.fromEntries(rs.map(r => [r.id, r])) };
-  return { rs, cent, antes: N.prever(db(), ym), p: N.prever(ndb, ym), doa: N.linhas(ndb, ym, "outros").filter(x => N.ehDoacao(db(), x)) };
+  return { rs, cent, antes: N.prever(db(), ym), p: N.prever(ndb, ym), doa: N.linhas(ndb, ym, "outros").filter(x => x.destino === "doacao") };
 }
 function linhasAjuste(ym) { // o que dá para mexer, do maior para o menor, e o que já está comprometido
   const cs = N.linhas(db(), ym, "contas"), os = N.linhas(db(), ym, "outros"), mexe = x => !x.pago && x.k === "item" && x.tipo !== "fixa", tot = x => x.bruto ?? x.valor;
   const livres = [...cs.filter(mexe), ...os.filter(x => !x.pago)].map(x => { const b = N.bancoDe(db(), db()[x.id]), ja = b ? N.parcelasNaFatura(db(), b, ym) || 0 : 0; return { ...x, valor: tot(x), min: Math.min(tot(x), Math.max(ja, x.sep || 0)) }; }).sort((a, b) => b.valor - a.valor);
   return { livres, presas: [...cs.filter(x => !mexe(x)), ...os.filter(x => x.pago)].map(x => ({ ...x, valor: tot(x) === x.valor || x.pago ? x.valor : tot(x), presa: true })) };
 }
-const topoAjuste = ({ antes, p, rs }) => { const mes = N.nomeMes(p.ym); return `<p class="rotulo">${p.sobra < 0 ? `Faltam para fechar ${mes}` : p.sobra ? `Sobram em ${mes}` : `${maiuscula(mes)} fechou`}</p><div class="grande">${brl(Math.abs(p.sobra))}</div><p>${rs.length ? `Antes: ${antes.sobra < 0 ? "faltavam" : "sobravam"} ${brl(Math.abs(antes.sobra))}` : p.entra ? `Devem entrar ${brl(p.entra)} e sair ${brl(p.sai)}` : "Falta dizer quanto você deve receber."}</p>`; };
+const topoAjuste = ({ antes, p, rs }) => { const mes = N.nomeMes(p.ym); return `<p class="rotulo">${p.sobra < 0 ? `Faltam para fechar ${mes}` : p.sobra ? `Sobram em ${mes}` : `${maiuscula(mes)} fechou`}</p><div class="grande">${brl(Math.abs(p.sobra))}</div><p>${rs.length ? `Antes: ${antes.sobra < 0 ? "faltavam" : "sobravam"} ${brl(Math.abs(antes.sobra))}` : p.entra ? `Devem entrar ${brl(p.entra)} e sair ${brl(p.sai)}` : "Falta dizer quanto você deve receber."}</p><p>Investimentos: <b>${brl(N.soma(p.outros.filter(x => x.destino === "investimento"), x => x.valor))}</b></p>`; };
 function acoesAjuste(x, { cent, p }) {
   const v = cent[x.id] ?? x.valor, tira = x.presa ? 0 : Math.min(-p.sobra, v - x.min);
   return `${tira > 0 ? bt("tirarDaqui", `Tirar ${brl(tira)}`, "linkb", x.id) : ""}${v !== x.valor ? bt("voltarValor", `Voltar para ${brl(x.valor)}`, "linkb", x.id) : ""}`;
@@ -391,7 +405,7 @@ const F = {
     const v = N.lerValor(f.valor), velho = vivo(f.id), { ym, tipo } = f, id = f.id || novoId("it"), nome = f.nome.trim(); if (!nome) return "Escreva o nome."; if (!v && tipo !== "variavel") return "Escreva o valor.";
     const cg = f.grupo == null ? { grupo: velho?.grupo, rs: [] } : lerGrupo(f); if (cg.erro) return cg.erro;
     const antes = velho && N.valorDe(db(), velho, ym), ok = velho && vivo(N.idFeito(ym, id)), rs = [...cg.rs], vm = N.idValor(ym, id);
-    const it = { ...(velho || {}), id, k: "item", nome, tipo, grupo: cg.grupo, lista: f.lista, inicio: velho?.inicio || ym, fim: tipo === "unica" ? ym : velho?.tipo === "unica" ? undefined : velho?.fim, del: undefined };
+    const it = { ...(velho || {}), id, k: "item", nome, tipo, grupo: cg.grupo, lista: f.lista, destino: f.lista === "outros" ? f.destino : velho?.destino, inicio: velho?.inicio || ym, fim: tipo === "unica" ? ym : velho?.tipo === "unica" ? undefined : velho?.fim, del: undefined };
     if (!velho && tipo !== "variavel") it.valor = v;
     else if (tipo === "variavel" || tipo === "unica" || (f.vale === "so" && velho.tipo === "fixa")) { if (v ? v !== antes : antes != null) rs.push({ id: vm, k: "valor", ym, item: id, valor: v || undefined, del: undefined }); }
     else if (v !== antes || velho.tipo !== "fixa") { rs.push({ id: N.idDesde(ym, id), k: "desde", ym, item: id, valor: v, del: undefined }); if (vivo(vm)) tirar(vm); }
@@ -440,6 +454,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("input", e => {
   if (e.target.dataset.aj) { ui.aj.novos[e.target.dataset.aj] = e.target.value; refazerAjuste(); return; }
   const t = e.target, er = t.form?.querySelector(".erro"); if (er) er.textContent = "";
+  if (t.name === "nome" && t.form?.dataset.f === "item" && !t.form.elements.id.value) { const d = t.form.elements.destino; if (!d.dataset.escolhido) d.value = N.destinoPeloNome(t.value); }
   if (t.form?.dataset.f === "receita") $("#liquido").innerHTML = liquidoHtml(lerReceita(t.form));
   if (t.id === "guardei") $('[data-a="guardado"]').disabled = !t.checked;
 });
@@ -447,6 +462,8 @@ document.addEventListener("change", async e => {
   const t = e.target;
   if (t.name === "grupo" && $("#grupo-novo")) { const n = $("#grupo-novo"); n.hidden = t.value !== NOVA; if (!n.hidden) n.querySelector("input").focus(); }
   else if (t.name === "tipo" && t.form?.dataset.f === "item") { $("#ajuda-tipo").textContent = AJUDA[t.value]; const v = $("#vale"); if (v) v.hidden = t.value !== "fixa"; }
+  else if (t.name === "destino") t.dataset.escolhido = 1;
+  else if (t.name === "lista" && t.form?.dataset.f === "item") { const fora = t.value === "outros", g = t.form.elements.grupo, d = t.form.elements.destino; $("#campo-destino").hidden = !fora; if (g) { g.closest("label").hidden = fora; $("#grupo-novo").hidden = fora || g.value !== NOVA; if (fora) g.value = g.value === NOVA ? "" : g.value; } if (!d.dataset.escolhido && !vivo(t.form.elements.id.value)) d.value = N.destinoPeloNome(t.form.elements.nome.value); }
   else if (t.id === "aj-vale") ui.aj.vale = t.value;
   else if (t.id === "imp-arq") { const a = t.files[0]; t.value = ""; await lerArquivo(a); }
   else if (t.dataset.compra) { if (t.value === NOVA) { t.value = ""; jGrupo("", t.dataset.compra); } else { t.blur(); classificar(t.dataset.compra, t.value); } }

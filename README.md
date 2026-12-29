@@ -7,7 +7,7 @@ tudo é registrado à mão ou lido de um arquivo que a própria pessoa escolhe.
 
 - **Contas:** lista com check. Cada conta é *fixa* (repete o valor), *variável* (todo mês tem, com outro valor) ou *só neste mês*. As parcelas das dívidas aparecem sozinhas e somem quando acabam.
 - **Categorias e pizza:** cada conta ou dívida tem uma categoria, as mesmas de Faturas. A pizza de Contas mostra o mês inteiro, e a fatura importada se divide pelas categorias das compras.
-- **Outros:** segunda lista com check, para investimentos, doações e o que mais a pessoa quiser separar.
+- **Investimentos, doações e outros:** segunda lista com check. O app reconhece cada um pelo nome, dá para corrigir, e o total de investimentos fica sempre no topo de Contas e da Previsão.
 - **Placar do mês:** receitas líquidas menos tudo o que já tem check, nas duas listas.
 - **Receitas:** salário (um ou mais), 13º, férias, diárias ou outra com nome livre. Impostos e taxas saem do bruto. O salário pode ser repetido no mês seguinte com um toque.
 - **Dívidas:** quanto falta, parcelas de cada mês e quitação de uma vez.

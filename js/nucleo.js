@@ -102,9 +102,17 @@ export function situacao(db, d) {
 // Parcela do cartão levada para Contas: debito com {cartao: banco, loja, ate: mês da última parcela}. Ela é paga dentro da fatura, então a conta
 // ligada àquele banco (item.banco) mostra o total da fatura menos as separadas. O que fica gravado na conta é sempre o total da fatura.
 export const separado = (db, ym, banco) => soma(lista(db, "debito").filter(d => d.cartao === banco && calendario(db, d).some(x => x.ym === ym)), d => vivo(db, idFeito(ym, d.id))?.valor ?? valorDe(db, d, ym));
+// O que é cada item de Outros: o que a pessoa escolheu; sem isso, o que era no app antigo ou o que o nome diz.
+export const DESTINOS = { investimento: "Investimento", doacao: "Doação", outro: "Outro" };
+export const destinoPeloNome = nome => /doa[cç]|d[ií]zimo|oferta/i.test(nome) ? "doacao" : /invest|poupan|tesouro|\bcdb\b|\blc[ia]\b|\bfiis?\b|\ba[cç][oõ]es\b|reserva|previd[eê]ncia|caixinha|cofrinho|bitcoin|cripto/i.test(nome) ? "investimento" : "outro";
+export function destino(db, x) {
+  if (DESTINOS[x.destino]) return x.destino; const velho = x.id.replace(/^it-/, ""), cat = db[velho]?.cat || velho;
+  return cat === "cat-doacao" ? "doacao" : cat === "cat-investimento" ? "investimento" : destinoPeloNome(x.nome);
+}
 export function linhas(db, ym, qual) {
   const linha = (x, o) => { const f = vivo(db, idFeito(ym, x.id)), v = f ? f.valor : valorDe(db, x, ym); return { id: x.id, k: x.k, nome: x.nome, tipo: x.tipo, valor: v ?? ultimo(db, x, ym), aprox: v == null, pelaFatura: v == null && !!bancoDe(db, x), pago: !!f, em: f?.data, ...o }; };
   const r = lista(db, "item").filter(x => x.lista === qual && x.inicio <= ym && (!x.fim || ym <= x.fim) && !vivo(db, idValor(ym, x.id))?.pula).sort(porCriacao).map(x => { const l = linha(x), sep = x.banco ? separado(db, ym, x.banco) : 0; return sep ? { ...l, bruto: l.valor, sep, valor: Math.max(0, l.valor - sep) } : l; });
+  if (qual === "outros") for (const l of r) l.destino = destino(db, db[l.id]);
   if (qual === "contas") for (const d of lista(db, "debito").sort(porCriacao)) { const p = calendario(db, d).find(x => x.ym === ym); if (p) r.push(linha(d, { tipo: "parcela", parc: p.k, n: d.n, cartao: d.cartao, quitada: d.quitada === ym })); }
   return r;
 }
@@ -145,8 +153,6 @@ export function ajustar(db, ym, novos, vale) {
     return [{ id: vm, k: "valor", ...r, ...(l.tipo === "variavel" && vale === "so" ? { so: true } : {}) }];
   });
 }
-// Doação: pelo nome ou porque já era doação no app antigo.
-export const ehDoacao = (db, x) => /doa[cç]|d[ií]zimo|oferta/i.test(x.nome) || db[x.id.replace(/^it-/, "")]?.cat === "cat-doacao" || x.id === "it-cat-doacao";
 
 // ---- categorias das faturas -----------------------------------------------------------------------
 export const PADRAO = [["cat-mercado", "Mercado"], ["cat-lanchonete", "Lanchonete"], ["cat-transporte", "Transporte"], ["cat-saude", "Saúde"], ["cat-diversao", "Diversão"], ["casa", "Casa"], ["roupa", "Roupa"], ["educacao", "Educação"], ["compras", "Compras"]]

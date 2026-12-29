@@ -64,6 +64,8 @@ input:not([type=checkbox]), select { min-height: 48px; padding: 8px 12px; border
 .cat { flex: 1; padding: 8px 0; } .cat .barra { min-height: 30px; } .cat small { margin-top: 6px; } .trilho i.passou { background: var(--alerta); }
 .pizza { display: block; width: 100%; max-width: 300px; margin: 6px auto; } .pizza :is(path, circle) { stroke: #fff; stroke-width: 2; stroke-linejoin: round; cursor: pointer; } .pizza :is(path, circle):hover { opacity: .85; } .pizza text { font-size: 12px; font-weight: 700; fill: var(--tinta); text-anchor: middle; dominant-baseline: central; }
 .cor { flex: none; width: 14px; height: 14px; border-radius: 4px; } .espaco { display: inline-block; margin-top: 14px; } .gastos > div + div { margin-top: 10px; }
+.investe { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: var(--meio); } .investe i { width: 12px; height: 12px; border-radius: 3px; background: var(--ouro); } .investe b { font-weight: 600; } .investe small { display: block; font-size: 14px; color: var(--claro); } .investe strong { font-size: 22px; } .preso p b { color: #fff; }
+.outros > div + div { margin-top: 24px; }
 .bt.claro { width: auto; min-height: 44px; margin-top: 12px; background: #fff; color: var(--verde); } .preso { position: sticky; top: 0; z-index: 4; padding-bottom: 14px; } .preso .grande { font-size: 38px; }
 .aj input { width: 118px; text-align: right; scroll-margin: 200px 0 120px; } .acoes { display: flex; flex-wrap: wrap; gap: 0 14px; } .acoes .linkb { font-size: 15px; }
 .parc { padding-bottom: 6px; } .parc > .linkb { margin-top: 2px; } .fatos { margin: 8px 0 0; padding-left: 20px; } .fatos li + li { margin-top: 8px; }

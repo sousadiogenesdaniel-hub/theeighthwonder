@@ -93,9 +93,13 @@ test("ajustar um mês: só nele ou dele em diante, em cada tipo de conta", () =>
   poe(db, { net: 8000, doar: 65000 }, "frente"); assert.deepEqual([val(db, "net"), val(db, "doar")], [[8000, 8000, 8000], [65000, 65000, 65000]]); // troca o "só" de antes
   poe(db, { luz: 7000 }, "frente", "2027-02"); assert.deepEqual(val(db, "luz"), [3000, 7000, 7000]);
   db = mapa(item("gas", { tipo: "variavel", inicio: "2027-01" })); poe(db, { gas: 4000 }, "so"); assert.deepEqual(val(db, "gas"), [4000, 4000, 4000]); // sem outro valor para repetir
-  assert.deepEqual([{ id: "a", nome: "Doação" }, { id: "it-ct1", nome: "Projeto" }, { id: "b", nome: "Investir" }].map(x => N.ehDoacao({ ct1: { cat: "cat-doacao" } }, x)), [true, true, false]);
 });
 test("ajustar a fatura: o valor é o total dela, e a parcela separada continua à parte", () => {
   const db = mapa(rec("s"), item("fat", { nome: "Fatura do cartão", tipo: "variavel", banco: "nu" }), ok("2026-12", "fat", 100000), deb({ nome: "Celular", valor: 20000, n: 7, pagas: 5, inicio: "2027-01", cartao: "nu" })), antes = N.prever(db, "2027-01").sobra;
   for (const r of N.ajustar(db, "2027-01", { fat: 90000 }, "so")) db[r.id] = { u: 9, ...r }; assert.equal(N.prever(db, "2027-01").sobra, antes + 10000); assert.equal(N.linhas(db, "2027-01", "contas")[0].bruto, 90000); assert.equal(N.linhas(db, "2027-02", "contas")[0].bruto, 100000);
+});
+test("destino: escolhido, do app antigo ou pelo nome", () => {
+  const antigo = { ct1: { cat: "cat-doacao" }, ct2: { cat: "cat-investimento" } }, d = (o) => N.destino(antigo, { id: "a", nome: "Coisa", ...o });
+  assert.deepEqual([d({ nome: "Investimentos" }), d({ nome: "doações" }), d({ nome: "Dízimo" }), d({ nome: "Tesouro Selic" }), d({ nome: "Reserva" }), d({}), d({ id: "it-ct1" }), d({ id: "it-ct2" }), d({ id: "it-cat-doacao" }), d({ id: "it-cat-investimento" }), d({ nome: "Investimento", destino: "outro" })], ["investimento", "doacao", "doacao", "investimento", "investimento", "outro", "doacao", "investimento", "doacao", "investimento", "outro"]);
+  const db = mapa(item("inv", { nome: "Investir", lista: "outros", valor: 100 }), item("net", { nome: "Reserva da casa", valor: 100 })); assert.equal(N.linhas(db, "2026-12", "outros")[0].destino, "investimento"); assert.equal(N.linhas(db, "2026-12", "contas")[0].destino, undefined);
 });
