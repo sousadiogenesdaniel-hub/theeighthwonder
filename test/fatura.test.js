@@ -55,3 +55,20 @@ test("estudo: soma por categoria fecha com o total, estorno desconta e entrada n
   entra(db, extrato(trn("1", "2026-12-05", "-50.00", "Mercadinho"), trn("2", "2026-12-01", "6000.00", "Salário")), "bb"); const c = F.estudo(db, F.compras(db, "bb", "conta", "2026-12")); assert.deepEqual([c.total, c.entrou, c.grupos.length], [5000, 600000, 1]);
   assert.deepEqual(F.estudo(db, []).grupos, []);
 });
+test("parcelas: quantas faltam, quanto e até quando", () => {
+  const db = mapa(); entra(db, cartao(trn("a", "2026-11-03", "-200.00", "Loja X - Parcela 5/10"), trn("b", "2026-11-04", "-50.00", "Loja Y - Parcela 3/3"), trn("c", "2026-11-05", "-9.00", "Solta")), "nu", { venc: "2026-12-07" });
+  assert.deepEqual(F.parceladas(F.compras(db, "nu", "cartao", "2026-12")).map(p => [p.c.nome, p.k, p.n, p.faltam, p.resto, p.ate]), [["Loja X", 5, 10, 5, 100000, "2027-05"], ["Loja Y", 3, 3, 0, 0, "2026-12"]]);
+});
+test("levar uma parcela para Contas não muda o total de mês nenhum, e ela some no fim", () => {
+  const item = { id: "fat", k: "item", nome: "Fatura do cartão", lista: "contas", tipo: "variavel", inicio: "2026-12" }, ok = (ym, id, valor) => ({ id: N.idFeito(ym, id), k: "feito", ym, item: id, valor });
+  const db = mapa(item, ok("2026-12", "fat", 90000), { id: N.idValor("2027-02", "fat"), k: "valor", ym: "2027-02", item: "fat", valor: 70000 }); entra(db, cartao(trn("a", "2026-11-03", "-200.00", "Loja X - Parcela 5/10")), "nu", { venc: "2026-12-07" });
+  const p = F.parceladas(F.compras(db, "nu", "cartao", "2026-12"))[0], ms = ["2026-12", "2027-01", "2027-02", "2027-05", "2027-06"], tot = () => ms.map(m => { const x = N.placar(db, m); return [x.contas + x.falta]; }), antes = tot();
+  assert.equal(F.contaDaFatura(db, "nu").id, "fat"); assert.equal(F.comecaEm(db, p, item, "2026-12"), "2027-01"); assert.equal(F.comecaEm(db, p, null, "2026-12"), "2026-12"); assert.equal(F.emContas(db, p), null); // dezembro já teve check
+  for (const r of F.separar(db, p, { nome: "Celular", inicio: "2027-01", conta: "fat" })) db[r.id] = { u: 2, c: 2, ...r };
+  assert.deepEqual(tot(), antes); assert.deepEqual(ms.map(m => N.linhas(db, m, "contas").map(x => [x.valor, x.bruto, x.parc])), [[[90000, undefined, undefined]], [[70000, 90000, undefined], [20000, undefined, 6]], [[50000, 70000, undefined], [20000, undefined, 7]], [[50000, 70000, undefined], [20000, undefined, 10]], [[70000, undefined, undefined]]]);
+  const d = F.emContas(db, p); assert.equal(d.nome, "Celular"); assert.deepEqual([d.pagas, d.n, N.situacao(db, d).falta], [5, 10, 100000]);
+  // check de uma e da outra; a fatura seguinte reconhece a mesma compra, com centavos de diferença, e outra compra da loja não se confunde
+  db[N.idFeito("2027-02", d.id)] = ok("2027-02", d.id, 20000); assert.equal(N.placar(db, "2027-02").contas, 20000); db[N.idFeito("2027-02", "fat")] = ok("2027-02", "fat", 70000); assert.equal(N.placar(db, "2027-02").contas, 70000);
+  entra(db, cartao(trn("a", "2026-12-03", "-200.03", "Loja X - Parcela 6/10"), trn("z", "2026-12-04", "-200.00", "Loja X - Parcela 1/10")), "nu", { venc: "2027-01-07" }); assert.deepEqual(F.parceladas(F.compras(db, "nu", "cartao", "2027-01")).map(q => [q.k, F.emContas(db, q)?.id === d.id]).sort((a, b) => a[0] - b[0]), [[1, false], [6, true]]);
+  db[d.id] = { ...d, del: true }; assert.deepEqual(tot(), antes); // devolver para a fatura também não muda
+});

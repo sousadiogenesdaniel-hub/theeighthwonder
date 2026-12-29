@@ -1,5 +1,5 @@
 // Lê a fatura do cartão ou o extrato da conta (OFX ou CSV) no próprio aparelho e estuda os gastos por categoria. Nada daqui usa a rede.
-import { addDias, lista, vivo, soma } from "./nucleo.js";
+import { addDias, addMes, difMes, lista, vivo, soma } from "./nucleo.js";
 
 export function decodificar(bytes) { try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); } }
 const semAcento = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -94,6 +94,20 @@ export function importar(db, { banco, tipo, venc, itens }) {
     return { id, k: "compra", banco, tipo, ym: cartao ? ym : x.data.slice(0, 7), data: x.data, valor: x.valor, nome: x.nome, ...(x.parc ? { parc: x.parc } : {}), grupo: v && grupoDe(db, v) || categoria(db, x.nome), del: undefined };
   });
   return { ym: cartao ? ym : dias.at(-1).slice(0, 7), novas, some: velhas.filter(c => !ids.has(c.id)).map(c => c.id) };
+}
+
+// ---- parcelas -----------------------------------------------------------------------------------
+// As compras parceladas de uma fatura: o que falta depois dela e em que mês acaba.
+export const parceladas = cs => cs.filter(c => c.parc && c.valor > 0).map(c => { const faltam = c.parc.n - c.parc.k; return { c, ...c.parc, faltam, resto: faltam * c.valor, ate: addMes(c.ym, faltam) }; }).sort((a, b) => b.resto - a.resto || b.c.valor - a.c.valor);
+// A mesma compra volta em cada fatura com outro número de parcela: loja, total de parcelas e mês final é que não mudam. O valor pode variar centavos.
+export const emContas = (db, p) => lista(db, "debito").find(d => d.cartao === p.c.banco && d.loja === chaveLoja(p.c.nome) && d.nCartao === p.n && d.ate === p.ate && Math.abs(d.vCartao - p.c.valor) <= 5) || null;
+export const contaDaFatura = (db, banco) => { const cs = lista(db, "item").filter(x => x.lista === "contas"); return cs.find(x => x.banco === banco) || cs.find(x => !x.banco && semAcento(x.nome).toLowerCase().includes(banco === "nu" ? "nubank" : "banco do brasil")) || cs.find(x => !x.banco && /fatura|cart[aã]o/i.test(x.nome)) || null; };
+// O primeiro mês em que faz sentido separar: o da fatura ou o atual, e o seguinte se a fatura dele já teve check.
+export function comecaEm(db, p, conta, atual) { const m = p.c.ym > atual ? p.c.ym : atual; return conta && vivo(db, `ok-${m}-${conta.id}`) ? addMes(m, 1) : m; }
+export function separar(db, p, { nome, inicio, conta }) {
+  const { banco, valor } = p.c, loja = chaveLoja(p.c.nome), outros = lista(db, "item").filter(x => x.banco === banco && x.id !== conta);
+  return [{ id: `pc-${banco}-${loja.replace(/ /g, "-")}-${p.n}-${p.ate}-${valor}`, k: "debito", nome, valor, n: p.n, pagas: p.k - 1 + difMes(p.c.ym, inicio), inicio, cartao: banco, loja, ate: p.ate, nCartao: p.n, vCartao: valor, quitada: undefined, del: undefined },
+    ...outros.map(x => ({ ...x, banco: undefined })), ...(conta ? [{ ...db[conta], banco }] : [])];
 }
 
 // ---- estudo -------------------------------------------------------------------------------------

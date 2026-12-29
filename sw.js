@@ -1,5 +1,5 @@
 // Deixa o app abrir sem internet. Ao publicar uma mudança, aumente VERSAO: é isso que faz os aparelhos baixarem a nova.
-const VERSAO = "v16";
+const VERSAO = "v17";
 const ARQUIVOS = ["./", "index.html", "manifest.webmanifest", "css/app.css", "js/app.js", "js/nucleo.js", "js/fatura.js", "js/cripto.js", "js/dados.js", "js/sync.js", "js/antigo.js", "fonts/archivo.woff2", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-mascara.png"];
 const CACHE = "eighth-" + VERSAO;
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS.map(a => new Request(a, { cache: "reload" })))).then(() => self.skipWaiting())));

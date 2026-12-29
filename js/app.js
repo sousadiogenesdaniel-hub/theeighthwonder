@@ -43,8 +43,9 @@ janela.addEventListener("click", e => e.target === janela && fechar());
 const CORES = { contas: "#f2a48f", outros: "#f7d488", falta: "#8fd0ee", depois: "#dcee9c" };
 function sub(x) {
   if (x.quitada) return "quitada";
+  const fat = x.sep && x.bruto ? `fatura de ${brl(x.bruto)}, menos ${brl(x.sep)} em parcelas separadas` : "";
   const pagou = x.pago ? `${x.k === "debito" || x.lista === "contas" ? "paga" : "feito"}${x.em ? ` em ${N.diaMes(x.em)}` : ""}` : "", parc = x.k === "debito" ? x.n === 1 ? "pagamento único" : x.parc === x.n ? `última parcela, ${x.n} de ${x.n}` : `parcela ${x.parc} de ${x.n}` : "";
-  return [parc, pagou || (x.aprox ? x.valor ? "varia: este foi o último valor" : "varia: toque para pôr o valor" : x.tipo === "variavel" ? "varia" : x.tipo === "unica" ? "só neste mês" : parc ? "" : "todo mês")].filter(Boolean).join(", ");
+  return [parc, x.cartao ? "no cartão" : "", fat, pagou || (x.aprox ? x.valor ? "varia: este foi o último valor" : "varia: toque para pôr o valor" : x.tipo === "variavel" ? "varia" : x.tipo === "unica" ? "só neste mês" : parc ? "" : "todo mês")].filter(Boolean).join(", ");
 }
 const linhaPg = x => `<div class="linha pg ${x.pago ? "feito" : ""}">${bt("marcar", `<i>${x.pago ? svg(I.check) : ""}</i>`, "check", x.id, `role="checkbox" aria-checked="${x.pago}" aria-label="${esc(x.nome)}, ${brl(x.valor)}"`)}${bt("mudar", `<b>${esc(x.nome)}</b><small>${sub(x)}</small>`, "pg-nome", x.id)}<strong>${x.aprox ? x.valor ? `<span class="aprox">≈ ${brl(x.valor)}</span>` : "" : brl(x.valor)}</strong></div>`;
 function listaHtml(qual, titulo, vazio, add) {
@@ -59,26 +60,28 @@ function vContas() {
   <div class="corpo painel"><div class="avisos">${boas ? `<div class="cartao"><p><b>App novo, com os seus dados.</b> Suas contas, dívidas, receitas e a fatura já vieram para cá. O que você registrou antes está em Ajustes, para consulta.</p><div class="dupla"><a class="bt oco" href="#antigo">Ver os antigos</a>${bt("visto", "Entendi", "bt")}</div></div>` : ""}${pend.length ? `<div class="cartao"><p><b>Ficou sem check</b></p>${pend.map(x => bt("irMes", `${maiuscula(N.nomeMes(x.ym))}: ${plural(x.n, "item", "itens")}`, "linkb", x.ym)).join(" ")}</div>` : ""}</div>
     ${listaHtml("contas", "Contas", "Internet, luz, a parte da casa: cadastre uma vez e só marque quando pagar.", "Adicionar conta")}${listaHtml("outros", "Outros", "Investimentos, doações e o que mais você quiser separar.", "Adicionar em Outros")}</div>`;
 }
+// Na conta da fatura, o que se digita é sempre o total dela.
+const total1 = x => x && { ...x, valor: x.bruto ?? x.valor }, ajudaSep = x => x?.sep ? `<p class="suave">Escreva o total da fatura. O app tira sozinho ${brl(x.sep)}, que já aparece separado em Contas.</p>` : "";
 function jItem(id, qual) {
-  const it = vivo(id), ym = ui.ym, mes = N.nomeMes(ym), x = it && N.linhas(db(), ym, it.lista).find(l => l.id === id), tipo = it?.tipo || (qual === "outros" ? "variavel" : "fixa"), q = it?.lista || qual;
+  const it = vivo(id), ym = ui.ym, mes = N.nomeMes(ym), x = total1(it && N.linhas(db(), ym, it.lista).find(l => l.id === id)), tipo = it?.tipo || (qual === "outros" ? "variavel" : "fixa"), q = it?.lista || qual;
   abrir(`<form class="pilha" data-f="item"><h2>${it ? "Mudar" : q === "contas" ? "Nova conta" : "Novo em Outros"}</h2><input type="hidden" name="id" value="${esc(it ? id : "")}"><input type="hidden" name="ym" value="${ym}">
     <label class="campo">Nome<input name="nome" required maxlength="40" autocomplete="off" placeholder="${q === "contas" ? "Internet, luz, aluguel…" : "Investimento, doação…"}" value="${esc(it?.nome)}"></label>
     <label class="campo">Como funciona<select name="tipo">${opcoes(Object.entries(N.TIPOS_ITEM), tipo)}</select></label>
-    <label class="campo">Valor em ${mes}<input name="valor" inputmode="decimal" autocomplete="off" placeholder="${x?.aprox && x.valor ? "último: " + reais(x.valor) : "0,00"}" value="${x && !x.aprox && x.valor ? reais(x.valor) : ""}"></label>
+    <label class="campo">Valor em ${mes}<input name="valor" inputmode="decimal" autocomplete="off" placeholder="${x?.aprox && x.valor ? "último: " + reais(x.valor) : "0,00"}" value="${x && !x.aprox && x.valor ? reais(x.valor) : ""}"></label>${ajudaSep(x)}
     ${it ? `<label class="campo" id="vale" ${tipo === "fixa" ? "" : "hidden"}>O valor novo vale<select name="vale">${opcoes([["frente", `De ${mes} em diante`], ["so", `Só em ${mes}`]], "frente")}</select></label>` : ""}
     <label class="campo">Aparece em<select name="lista">${opcoes([["contas", "Contas"], ["outros", "Outros"]], q)}</select></label>
     <p class="suave" id="ajuda-tipo">${AJUDA[tipo]}</p><p class="erro"></p><button class="bt">${it ? "Salvar" : "Adicionar"}</button>${it ? `${it.tipo === "unica" ? "" : bt("pular", `Não tem em ${mes}`, "bt oco", id)}${bt("apagarItem", it.tipo === "unica" ? "Apagar" : `Apagar de ${mes} em diante`, "bt perigo", id)}` : ""}${cancelar}</form>`);
 }
 const AJUDA = { fixa: "Todo mês ela volta sem check, com o mesmo valor.", variavel: "Todo mês ela volta sem check. Se ainda não sabe o valor, deixe vazio: o app pergunta quando você marcar.", unica: "Não volta no mês que vem." };
 function jValor(id, marcar) { // valor deste mês: de uma variável na hora do check, ou de uma parcela
-  const x = [...N.linhas(db(), ui.ym, "contas"), ...N.linhas(db(), ui.ym, "outros")].find(l => l.id === id), mes = N.nomeMes(ui.ym), d = x.k === "debito";
-  abrir(`<form class="pilha" data-f="valor"><h2>${esc(x.nome)} em ${mes}</h2>${x.aprox && x.valor ? `<p>O último valor foi ${brl(x.valor)}. Mude se veio diferente.</p>` : ""}<input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="ym" value="${ui.ym}"><input type="hidden" name="marcar" value="${marcar ? 1 : ""}"><label class="campo">Valor<input name="valor" required inputmode="decimal" autocomplete="off" value="${x.valor ? reais(x.valor) : ""}"></label><p class="erro"></p><button class="bt">${marcar ? "Marcar com este valor" : "Salvar"}</button>${d && !marcar ? `${bt("debito", "Mudar a dívida", "bt oco", id)}${x.pago ? "" : bt("pular", `Não vou pagar em ${mes}`, "bt oco", id)}<p class="suave">Se não pagar neste mês, a dívida termina um mês depois.</p>` : ""}${cancelar}</form>`);
+  const x = total1([...N.linhas(db(), ui.ym, "contas"), ...N.linhas(db(), ui.ym, "outros")].find(l => l.id === id)), mes = N.nomeMes(ui.ym), d = x.k === "debito";
+  abrir(`<form class="pilha" data-f="valor"><h2>${esc(x.nome)} em ${mes}</h2>${x.aprox && x.valor ? `<p>O último valor foi ${brl(x.valor)}. Mude se veio diferente.</p>` : ""}<input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="ym" value="${ui.ym}"><input type="hidden" name="marcar" value="${marcar ? 1 : ""}"><label class="campo">Valor<input name="valor" required inputmode="decimal" autocomplete="off" value="${x.valor ? reais(x.valor) : ""}"></label>${ajudaSep(x)}<p class="erro"></p><button class="bt">${marcar ? "Marcar com este valor" : "Salvar"}</button>${d && !marcar ? `${bt("debito", x.cartao ? "Mudar a parcela" : "Mudar a dívida", "bt oco", id)}${x.pago || x.cartao ? "" : bt("pular", `Não vou pagar em ${mes}`, "bt oco", id) + '<p class="suave">Se não pagar neste mês, a dívida termina um mês depois.</p>'}` : ""}${cancelar}</form>`);
 }
 function marcar(id) {
   const ym = ui.ym, x = [...N.linhas(db(), ym, "contas"), ...N.linhas(db(), ym, "outros")].find(l => l.id === id), ok = N.idFeito(ym, id); if (!x) return;
   if (x.pago) { if (x.quitada) por({ ...db()[id], quitada: undefined }); tirar(ok); return pintar(); }
   if (x.aprox) return jValor(id, true);
-  por({ id: ok, k: "feito", ym, item: id, valor: x.valor, data: hoje(), del: undefined }); pintar();
+  por({ id: ok, k: "feito", ym, item: id, valor: x.bruto ?? x.valor, data: hoje(), del: undefined }); pintar();
   if (x.k === "debito" && !N.situacao(db(), db()[id]).falta) avisar(`${x.nome}: acabou! Ela não aparece mais em Contas.`);
 }
 
@@ -109,18 +112,19 @@ function jReceita(id) {
 function vDividas() {
   const ds = N.lista(db(), "debito").sort((a, b) => a.c - b.c || (a.id < b.id ? -1 : 1)).map(d => ({ d, s: N.situacao(db(), d) })), ab = ds.filter(x => x.s.falta), fim = ds.filter(x => !x.s.falta), falta = N.soma(ab, x => x.s.falta);
   const ms = Array.from({ length: 8 }, (_, i) => N.addMes(atual(), i)), porMes = ms.map(m => N.soma(ab, x => N.calendario(db(), x.d).some(c => c.ym === m) ? N.valorDe(db(), x.d, m) : 0)), max = Math.max(...porMes, 1);
-  const linha = ({ d, s }) => bt("debito", `<span class="barra"><b>${esc(d.nome)}</b><strong>${s.falta ? brl(s.falta) : "Paga"}</strong></span><span class="trilho"><i style="width:${s.pagas / d.n * 100}%"></i></span><small>${s.falta ? `${s.pagas} de ${d.n} pagas, ${brl(d.valor)} por mês, até ${N.mesAno(s.fim)}` : plural(d.n, "parcela", "parcelas")}</small>`, "orc", d.id);
+  const linha = ({ d, s }) => bt("debito", `<span class="barra"><b>${esc(d.nome)}</b><strong>${s.falta ? brl(s.falta) : "Paga"}</strong></span><span class="trilho"><i style="width:${s.pagas / d.n * 100}%"></i></span><small>${s.falta ? `${d.cartao ? "no cartão, " : ""}${s.pagas} de ${d.n} pagas, ${brl(d.valor)} por mês, até ${N.mesAno(s.fim)}` : plural(d.n, "parcela", "parcelas")}</small>`, "orc", d.id);
   return `<div class="topo"><div class="barra"><h1 style="font-size:20px">Dívidas</h1><a class="icone" style="margin-right:-12px" href="#ajustes" aria-label="Ajustes">${svg(I.ajustes)}</a></div><p class="rotulo">Ainda devo</p>${total(falta)}${falta ? `<p>Parcelas de cada mês</p><div class="colunas">${ms.map((m, i) => `<div><span>${porMes[i] ? Math.round(porMes[i] / 100).toLocaleString("pt-BR") : "0"}</span><i style="height:${Math.round(porMes[i] / max * 110) + 2}px"></i>${N.nomeMes(m).slice(0, 3)}</div>`).join("")}</div>` : `<p>${ds.length ? "Tudo quitado. Parabéns!" : "Nenhuma dívida cadastrada."}</p>`}</div>
-  <div class="corpo estreito pilha"><div>${ab.map(linha).join("") || '<p class="suave">Cadastre aqui o que você paga em parcelas. Cada uma aparece em Contas todo mês e some quando acabar.</p>'}</div>${bt("debito", "Adicionar dívida", "bt")}<p class="suave">Compras parceladas no cartão não entram aqui: elas já vêm dentro da fatura.</p>${fim.length ? `<details><summary>Finalizadas (${fim.length})</summary>${fim.map(linha).join("")}</details>` : ""}</div>`;
+  <div class="corpo estreito pilha"><div>${ab.map(linha).join("") || '<p class="suave">Cadastre aqui o que você paga em parcelas. Cada uma aparece em Contas todo mês e some quando acabar.</p>'}</div>${bt("debito", "Adicionar dívida", "bt")}<p class="suave">Compra parcelada no cartão já vem dentro da fatura. Para ver uma delas aqui e em Contas, abra Faturas e toque em <b>Levar para Contas</b>.</p>${fim.length ? `<details><summary>Finalizadas (${fim.length})</summary>${fim.map(linha).join("")}</details>` : ""}</div>`;
 }
 function jDebito(id) {
   const d = vivo(id), s = d && N.situacao(db(), d), m = atual(), meses = [...new Set([...(d ? [d.inicio] : []), ...Array.from({ length: 13 }, (_, i) => N.addMes(m, i))])].sort();
-  abrir(`<form class="pilha" data-f="debito"><h2>${d ? "Mudar dívida" : "Nova dívida"}</h2><input type="hidden" name="id" value="${esc(d ? id : "")}">
+  const cart = d?.cartao;
+  abrir(`<form class="pilha" data-f="debito"><h2>${cart ? "Parcela do cartão" : d ? "Mudar dívida" : "Nova dívida"}</h2><input type="hidden" name="id" value="${esc(d ? id : "")}">
     <label class="campo">Nome<input name="nome" required maxlength="40" autocomplete="off" placeholder="Empréstimo, curso…" value="${esc(d?.nome)}"></label>
     <label class="campo">Valor da parcela<input name="valor" required inputmode="decimal" autocomplete="off" placeholder="0,00" value="${d ? reais(d.valor) : ""}"></label>
     <div class="dupla"><label class="campo">Total de parcelas<input name="n" type="number" min="1" max="600" required inputmode="numeric" value="${d?.n || ""}"></label><label class="campo">${d ? "Pagas antes do app" : "Quantas já pagou"}<input name="pagas" type="number" min="0" max="599" required inputmode="numeric" value="${d?.pagas || 0}"></label></div>
     <label class="campo">${d ? "1ª parcela no app" : "Próxima parcela em"}<select name="inicio">${opcoes(meses.map(x => [x, N.mesAno(x)]), d?.inicio || m)}</select></label>
-    <p class="erro"></p><button class="bt">${d ? "Salvar" : "Adicionar"}</button>${d ? `${s.falta ? bt("jQuitar", "Quitar de uma vez", "bt oco", id) : ""}${bt("apagar", "Apagar dívida", "bt perigo", id)}` : ""}${cancelar}</form>`);
+    <p class="erro"></p><button class="bt">${d ? "Salvar" : "Adicionar"}</button>${d ? `${s.falta ? bt("jQuitar", "Quitar de uma vez", "bt oco", id) : ""}${cart ? bt("juntar", "Devolver para a fatura", "bt oco", id) + `<p class="suave">Ela sai de Contas e volta a contar dentro da fatura. O total do mês não muda.</p>` : bt("apagar", "Apagar dívida", "bt perigo", id)}` : ""}${cancelar}</form>`);
 }
 
 // ---- faturas ------------------------------------------------------------------------------------
@@ -145,9 +149,27 @@ function vFaturas() {
   <div class="corpo ${ym ? "painel" : "estreito pilha"}">${ui.impErro ? `<p class="erro avisos">${esc(ui.impErro)}</p>` : ""}${!ym ? `<p>No site ou no app do banco, exporte ${ui.banco === "nu" ? "a fatura" : "a fatura do cartão ou o extrato da conta"} em <b>OFX</b> (ou CSV) e escolha o arquivo aqui. Ele é lido neste aparelho e serve só para consulta: não muda Contas nem o placar.</p>${importar()}` : `
     ${e.sem.length ? `<section><h2>Falta a categoria</h2><p class="suave">${plural(e.sem.length, "compra que o app não reconheceu", "compras que o app não reconheceu")}. A sua escolha vale também para as próximas da mesma loja.</p>${e.sem.map(linhaCompra).join("")}</section>` : ""}
     <section><h2>O que a fatura mostra</h2><ul class="fatos">${fatos.map(f => `<li>${f}</li>`).join("")}</ul></section>
+    ${parcelasHtml(cs)}
     <section><h2>Gastos por categoria</h2><p class="suave">Toque para ver as compras ou trocar a categoria.</p>${e.grupos.map(g => abre("g|" + g.id, `<span class="cat"><span class="barra"><b>${esc(g.nome)}</b><strong>${brl(g.total)}</strong></span><span class="trilho"><i style="width:${Math.max(0, g.total / Math.max(1, e.grupos[0].total) * 100)}%"></i></span><small>${porCento(g.parte)}, ${plural(g.itens.length, "compra", "compras")}${mudou(g)}</small></span>`, () => g.itens.map(linhaCompra).join(""))).join("")}</section>
     <section><h2>Onde mais pesou</h2>${e.lojas.map(l => `<div class="linha"><span><b>${esc(l.nome)}</b><small>${plural(l.itens.length, "compra", "compras")}</small></span><strong>${brl(l.total)}</strong></div>`).join("")}</section>
     <section class="pilha">${importar(cs)}<a class="bt oco" href="#categorias">Categorias</a>${bt("tirarFatura", `Apagar ${conta ? "o extrato" : "a fatura"} de ${N.nomeMes(ym)}`, "linkb alerta")}</section>`}</div>`;
+}
+function parcelasHtml(cs) {
+  const ps = Fat.parceladas(cs); if (!ps.length) return "";
+  const resto = N.soma(ps, p => p.resto);
+  return `<section><h2>Compras parceladas</h2><p class="suave">${brl(N.soma(ps, p => p.c.valor))} nesta fatura. ${resto ? `Depois dela, ainda ${ps.reduce((n, p) => n + p.faltam, 0) === 1 ? "falta" : "faltam"} ${brl(resto)}.` : "Todas acabam nela."}</p>${ps.map(p => {
+    const d = Fat.emContas(db(), p), pode = p.ate >= Fat.comecaEm(db(), p, Fat.contaDaFatura(db(), p.c.banco), atual());
+    return `<div class="orc parc"><span class="barra"><b>${esc(p.c.nome)}</b><strong>${brl(p.c.valor)}</strong></span><span class="trilho"><i style="width:${p.k / p.n * 100}%"></i></span><small>Parcela ${p.k} de ${p.n}. ${p.faltam ? `${p.faltam === 1 ? "Falta 1" : `Faltam ${p.faltam}`}: ${brl(p.resto)}, até ${N.mesAno(p.ate)}` : "É a última"}</small>${d ? bt("debito", `Já está em Contas${d.nome !== p.c.nome ? ` como ${esc(d.nome)}` : ""}`, "linkb", d.id) : pode ? bt("levar", "Levar para Contas", "linkb", p.c.id, `aria-label="Levar ${esc(p.c.nome)} para Contas"`) : ""}</div>`; }).join("")}</section>`;
+}
+const parcelaDe = id => Fat.parceladas([db()[id]])[0];
+function jLevar(id) {
+  const p = parcelaDe(id), conta = Fat.contaDaFatura(db(), p.c.banco), ini = Fat.comecaEm(db(), p, conta, atual()), meses = []; for (let m = p.c.ym; m <= p.ate && meses.length < 12; m = N.addMes(m, 1)) meses.push(m);
+  const itens = N.lista(db(), "item").filter(x => x.lista === "contas" && (!x.fim || x.fim >= ini) && x.tipo !== "unica");
+  abrir(`<form class="pilha" data-f="levar"><h2>Levar para Contas</h2><input type="hidden" name="id" value="${esc(id)}"><p>${esc(p.c.nome)}: ${brl(p.c.valor)} por mês, até ${N.mesAno(p.ate)}. Depois some sozinha.</p>
+    <label class="campo">Nome em Contas<input name="nome" required maxlength="40" autocomplete="off" placeholder="Celular, bicicleta…" value="${esc(p.c.nome.slice(0, 40))}"></label>
+    <label class="campo">Aparece a partir de<select name="inicio">${opcoes(meses.map(m => [m, N.mesAno(m)]), ini)}</select></label>
+    <label class="campo">Qual conta é a fatura do ${Fat.BANCOS[p.c.banco]}?<select name="conta">${opcoes([...itens.map(x => [x.id, x.nome]), ["", "Nenhuma: ela não está em Contas"]], conta?.id || "")}</select></label>
+    <p class="suave">O app desconta esta parcela da conta da fatura. As duas juntas dão o total que você paga, sem contar duas vezes.</p><p class="erro"></p><button class="bt">Levar para Contas</button>${cancelar}</form>`);
 }
 async function lerArquivo(arq) {
   if (!arq) return; let r; ui.impErro = "";
@@ -248,6 +270,7 @@ const A = {
   receita: jReceita, maisDesc: () => { $("#descontos").insertAdjacentHTML("beforeend", linhaDesc()); $("#descontos").lastElementChild.children[0].focus(); },
   repetir: id => { const r = N.repetida(db()[id], ui.ym); por(r); pintar(); avisar(`${nomeReceita(r)} repetido em ${N.nomeMes(ui.ym)}.`, () => tirar(r.id)); },
   apagar: id => { const volta = copia([id]), nome = nomeReceita(db()[id]); tirar(id); fechar(); pintar(); avisar(`${nome}: apagado.`, volta); },
+  levar: jLevar, juntar: id => { const volta = copia([id]), nome = db()[id].nome; tirar(id); fechar(); pintar(); avisar(`${nome}: de volta na fatura.`, volta); },
   debito: jDebito, jQuitar: id => { const d = db()[id], s = N.situacao(db(), d); abrir(`<form class="pilha" data-f="quitar"><h2>Quitar ${esc(d.nome)}</h2><input type="hidden" name="id" value="${esc(id)}"><p>O valor sai do placar de ${N.nomeMes(atual())}, e a dívida não aparece mais nos próximos meses.</p><label class="campo">Quanto você pagou para quitar<input name="valor" required inputmode="decimal" autocomplete="off" value="${reais(s.falta)}"></label><p class="erro"></p><button class="bt">Quitar</button>${cancelar}</form>`); },
   banco: b => { ui.banco = b; ui.fym = ui.tipo = ui.impErro = ""; pintar(true); }, tipoFat: t => { ui.tipo = t; pintar(true); }, mesFat: m => { ui.fym = m; pintar(true); }, mesAnt: m => { ui.aym = m; pintar(true); },
   tirarFatura: () => { const { cs, ym } = vistaFatura(), ids = cs.map(c => c.id), volta = copia(ids); tirar(...ids); pintar(true); avisar(`Importação de ${N.nomeMes(ym)} apagada.`, volta); },
@@ -301,6 +324,10 @@ const F = {
   debito: f => {
     const valor = N.lerValor(f.valor), n = Math.round(+f.n), pagas = Math.round(+f.pagas), nome = f.nome.trim(); if (!nome) return "Escreva o nome."; if (!valor) return "Escreva o valor da parcela."; if (!(n >= 1)) return "Escreva o total de parcelas."; if (!(pagas >= 0 && pagas < n)) return "As já pagas precisam ser menos que o total.";
     por({ ...(vivo(f.id) || {}), id: f.id || novoId("db"), k: "debito", nome, valor, n, pagas, inicio: f.inicio, del: undefined }); fechar(); pintar(); if (!f.id) avisar(`${nome}: já está em Contas.`);
+  },
+  levar: f => {
+    const p = parcelaDe(f.id), nome = f.nome.trim(); if (!nome) return "Escreva o nome.";
+    const rs = Fat.separar(db(), p, { ...f, nome }), volta = copia(rs.map(r => r.id)); por(...rs); fechar(); pintar(); avisar(`${nome}: em Contas a partir de ${N.nomeMes(f.inicio)}.`, volta);
   },
   quitar: f => {
     const v = N.lerValor(f.valor), ym = atual(), ok = N.idFeito(ym, f.id), volta = copia([f.id, ok]); if (!v) return "Escreva o valor.";

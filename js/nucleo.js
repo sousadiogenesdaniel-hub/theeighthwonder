@@ -83,10 +83,13 @@ export function situacao(db, d) {
   const cal = calendario(db, d), abertas = d.quitada ? [] : cal.filter(x => !vivo(db, idFeito(x.ym, d.id)));
   return { falta: soma(abertas, x => valorDe(db, d, x.ym)), abertas, pagas: d.quitada ? d.n : d.n - abertas.length, fim: cal.at(-1)?.ym };
 }
+// Parcela do cartão levada para Contas: debito com {cartao: banco, loja, ate: mês da última parcela}. Ela é paga dentro da fatura, então a conta
+// ligada àquele banco (item.banco) mostra o total da fatura menos as separadas. O que fica gravado na conta é sempre o total da fatura.
+export const separado = (db, ym, banco) => soma(lista(db, "debito").filter(d => d.cartao === banco && calendario(db, d).some(x => x.ym === ym)), d => vivo(db, idFeito(ym, d.id))?.valor ?? valorDe(db, d, ym));
 export function linhas(db, ym, qual) {
   const linha = (x, o) => { const f = vivo(db, idFeito(ym, x.id)), v = f ? f.valor : valorDe(db, x, ym); return { id: x.id, k: x.k, nome: x.nome, tipo: x.tipo, valor: v ?? ultimo(db, x, ym), aprox: v == null, pago: !!f, em: f?.data, ...o }; };
-  const r = lista(db, "item").filter(x => x.lista === qual && x.inicio <= ym && (!x.fim || ym <= x.fim) && !vivo(db, idValor(ym, x.id))?.pula).sort(porCriacao).map(x => linha(x));
-  if (qual === "contas") for (const d of lista(db, "debito").sort(porCriacao)) { const p = calendario(db, d).find(x => x.ym === ym); if (p) r.push(linha(d, { tipo: "parcela", parc: p.k, n: d.n, quitada: d.quitada === ym })); }
+  const r = lista(db, "item").filter(x => x.lista === qual && x.inicio <= ym && (!x.fim || ym <= x.fim) && !vivo(db, idValor(ym, x.id))?.pula).sort(porCriacao).map(x => { const l = linha(x), sep = x.banco ? separado(db, ym, x.banco) : 0; return sep ? { ...l, bruto: l.valor, sep, valor: Math.max(0, l.valor - sep) } : l; });
+  if (qual === "contas") for (const d of lista(db, "debito").sort(porCriacao)) { const p = calendario(db, d).find(x => x.ym === ym); if (p) r.push(linha(d, { tipo: "parcela", parc: p.k, n: d.n, cartao: d.cartao, quitada: d.quitada === ym })); }
   return r;
 }
 // O placar do mês: o que entrou menos o que já teve check. Investir e doar também saem, porque o dinheiro deixa de estar na conta.

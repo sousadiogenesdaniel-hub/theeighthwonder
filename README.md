@@ -21,7 +21,7 @@ tudo é registrado à mão ou lido de um arquivo que a própria pessoa escolhe.
 - Não pagar uma parcela num mês empurra o fim da dívida em um mês.
 - As faturas não mexem no placar. A fatura do cartão conta no mês em que vence; o extrato, no mês de cada lançamento.
 - Importar de novo o mesmo período troca o que havia e mantém as categorias escolhidas. A categoria escolhida para uma loja vale para as próximas compras dela; loja com compras de categorias diferentes volta a perguntar.
-- Compra parcelada no cartão não é dívida: já está dentro da fatura.
+- Compra parcelada no cartão já está dentro da fatura. Levada para Contas, ganha check próprio, e a conta da fatura mostra o total menos ela: as duas somam o que é pago, sem duplicar. O valor digitado e gravado na conta da fatura é sempre o total.
 
 ## Versão 1
 
