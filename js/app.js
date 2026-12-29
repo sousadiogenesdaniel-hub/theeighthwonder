@@ -11,7 +11,7 @@ const $ = s => document.querySelector(s), tela = $("#tela"), menu = $("#menu"), 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 const hoje = () => N.iso(new Date()), atual = () => hoje().slice(0, 7);
 const db = () => D.db, vivo = id => N.vivo(db(), id);
-const ui = { ym: atual(), banco: "nu", tipo: "", fym: "", imp: null, impErro: "", abertos: new Set(), aym: "", pym: "", codigo: null };
+const ui = { ym: atual(), banco: "nu", tipo: "", fym: "", imp: null, impErro: "", abertos: new Set(), aym: "", pym: "", volta: "faturas", codigo: null };
 let dia = hoje(), fase = "", aberto = false;
 
 // ---- pedaços ----------------------------------------------------------------------------------
@@ -58,7 +58,29 @@ function vContas() {
   return `<div class="topo">${topoMes()}<div class="situacao"><div><p class="rotulo">${p.sobra < 0 ? "Já passou do que entrou" : `Sobra em ${mes}`}</p>${total(p.sobra)}<p>${p.entrou ? `Entraram ${brl(p.entrou)}, já saíram ${brl(saiu)}` : `Nenhuma receita em ${mes}. <a href="#receitas">Cadastrar</a>`}</p></div>
     <div>${p.entrou && p.depois >= 0 ? `<div class="faixa" aria-hidden="true">${partes.filter(x => x[1] > 0).map(x => `<i style="flex-grow:${x[1]};background:${x[2]}"></i>`).join("")}</div>` : ""}<div class="legenda">${partes.map(([t, v, c]) => `<div><i style="background:${c}"></i><span>${t}</span><strong>${brl(v)}</strong></div>`).join("")}</div></div></div></div>
   <div class="corpo painel"><div class="avisos">${boas ? `<div class="cartao"><p><b>App novo, com os seus dados.</b> Suas contas, dívidas, receitas e a fatura já vieram para cá. O que você registrou antes está em Ajustes, para consulta.</p><div class="dupla"><a class="bt oco" href="#antigo">Ver os antigos</a>${bt("visto", "Entendi", "bt")}</div></div>` : ""}${pend.length ? `<div class="cartao"><p><b>Ficou sem check</b></p>${pend.map(x => bt("irMes", `${maiuscula(N.nomeMes(x.ym))}: ${plural(x.n, "item", "itens")}`, "linkb", x.ym)).join(" ")}</div>` : ""}</div>
-    ${listaHtml("contas", "Contas", "Internet, luz, a parte da casa: cadastre uma vez e só marque quando pagar.", "Adicionar conta")}${listaHtml("outros", "Outros", "Investimentos, doações e o que mais você quiser separar.", "Adicionar em Outros")}</div>`;
+    ${listaHtml("contas", "Contas", "Internet, luz, a parte da casa: cadastre uma vez e só marque quando pagar.", "Adicionar conta")}${listaHtml("outros", "Outros", "Investimentos, doações e o que mais você quiser separar.", "Adicionar em Outros")}${pizzaHtml()}</div>`;
+}
+// Pizza: as 5 maiores categorias com cor e o resto numa fatia cinza. A lista embaixo tem todas, com valor e porcentagem.
+const FATIAS = ["#00855a", "#e39a1c", "#3b7dd8", "#d1553a", "#8a5cc7"], CINZA = "#a9b5af";
+function pizzaSvg(gs, tot) {
+  const nGrande = gs.length > 6 ? 5 : gs.length, fs = gs.slice(0, nGrande).map((g, i) => ({ ...g, cor: FATIAS[i] || CINZA })); if (gs.length > 6) fs.push({ id: null, nome: "Outras", total: N.soma(gs.slice(5), g => g.total), cor: CINZA });
+  const pt = (a, r) => `${(120 + r * Math.sin(a)).toFixed(1)} ${(120 - r * Math.cos(a)).toFixed(1)}`; let a = 0;
+  return `<svg class="pizza" viewBox="0 0 240 240" role="img" aria-label="${esc(fs.map(f => `${f.nome} ${porCento(f.total / tot)}`).join(", "))}">${fs.map(f => {
+    const parte = f.total / tot, b = a + parte * 2 * Math.PI, meio = (a + b) / 2, d = fs.length === 1 ? '<circle cx="120" cy="120" r="92"' : `<path d="M120 120L${pt(a, 92)}A92 92 0 ${b - a > Math.PI ? 1 : 0} 1 ${pt(b, 92)}Z"`, [x, y] = pt(meio, 107).split(" "); a = b;
+    return `${d} fill="${f.cor}" data-a="fatia" data-v="${esc(f.id ?? "outras")}"><title>${esc(f.nome)}: ${brl(f.total)}, ${porCento(parte)}</title>${fs.length === 1 ? "</circle>" : "</path>"}${parte >= .05 && fs.length > 1 ? `<text x="${x}" y="${y}">${Math.round(parte * 100)}%</text>` : ""}`; }).join("")}</svg>`;
+}
+function pizzaHtml() {
+  const mes = N.nomeMes(ui.ym), e = Fat.porCategoria(db(), ui.ym); if (!e.total) return "";
+  return `<section class="gastos" id="gastos"><div><h2>Para onde vai o dinheiro</h2><p class="suave">As Contas de ${mes}, com e sem check: ${brl(e.total)}. O que está em Outros não entra.</p>${pizzaSvg(e.grupos, e.total)}
+    ${e.importar ? `<p class="suave">Importe a fatura de ${mes} em <a href="#faturas">Faturas</a> para ela se dividir pelas categorias das compras.</p>` : ""}</div>
+    <div>${e.sem.length ? `<p class="suave"><b>${e.sem.length === 1 ? "Falta a categoria de 1 conta" : `Faltam as categorias de ${e.sem.length} contas`}.</b> Escolha uma vez só: vale para todos os meses.</p>${e.sem.map(x => `<div class="linha loja"><span><b>${esc(x.nome)}</b></span>${escolha(x, "")}</div>`).join("")}` : ""}
+    ${e.grupos.map((g, i) => abre("z|" + g.id, `<i class="cor" style="background:${i < 5 ? FATIAS[i] : CINZA}"></i><span><b>${esc(g.nome)}</b><small>${porCento(g.parte)}</small></span><strong>${brl(g.total)}</strong>`, () => g.itens.map(x => `<div class="linha"><span><b>${esc(x.nome)}</b></span><strong>${brl(x.valor)}</strong></div>`).join(""))).join("")}<a class="linkb espaco" href="#categorias">Mudar as categorias</a></div></section>`;
+}
+// Campo de categoria dos formulários; criar uma nova abre o nome ali mesmo, sem perder o que já foi digitado.
+const campoGrupo = sel => `<label class="campo">Categoria<select name="grupo">${opcoes([["", "Escolher depois"], ...nomesGrupo(), [NOVA, "Criar categoria"]], sel)}</select></label><label class="campo" id="grupo-novo" hidden>Nome da categoria nova<input name="grupo_novo" maxlength="30" autocomplete="off"></label>`;
+function lerGrupo(f) { // {erro} ou {grupo, rs: registros a gravar}
+  if (f.grupo !== NOVA) return { grupo: f.grupo || undefined, rs: [] }; const nome = f.grupo_novo.trim(); if (!nome) return { erro: "Escreva o nome da categoria nova." };
+  const igual = N.grupos(db()).find(g => g.nome.toLowerCase() === nome.toLowerCase()), id = igual?.id || novoId("g"); return { grupo: id, rs: igual ? [] : [{ id, k: "grupo", nome, ordem: 99, del: undefined }] };
 }
 // Na conta da fatura, o que se digita é sempre o total dela.
 const total1 = x => x && { ...x, valor: x.bruto ?? x.valor }, ajudaSep = x => x?.sep ? `<p class="suave">Escreva o total da fatura. O app tira sozinho ${brl(x.sep)}, que já aparece separado em Contas.</p>` : "";
@@ -69,6 +91,7 @@ function jItem(id, qual) {
     <label class="campo">Como funciona<select name="tipo">${opcoes(Object.entries(N.TIPOS_ITEM), tipo)}</select></label>
     <label class="campo">Valor em ${mes}<input name="valor" inputmode="decimal" autocomplete="off" placeholder="${x?.aprox && x.valor ? (x.pelaFatura ? "cerca de " : "último: ") + reais(x.valor) : "0,00"}" value="${x && !x.aprox && x.valor ? reais(x.valor) : ""}"></label>${ajudaSep(x)}
     ${it ? `<label class="campo" id="vale" ${tipo === "fixa" ? "" : "hidden"}>O valor novo vale<select name="vale">${opcoes([["frente", `De ${mes} em diante`], ["so", `Só em ${mes}`]], "frente")}</select></label>` : ""}
+    ${q !== "contas" ? "" : it && Fat.ehFatura(db(), it) ? '<p class="suave">A fatura se divide pelas categorias das compras, escolhidas em Faturas.</p>' : campoGrupo(it ? Fat.grupoConta(db(), it) : "")}
     <label class="campo">Aparece em<select name="lista">${opcoes([["contas", "Contas"], ["outros", "Outros"]], q)}</select></label>
     <p class="suave" id="ajuda-tipo">${AJUDA[tipo]}</p><p class="erro"></p><button class="bt">${it ? "Salvar" : "Adicionar"}</button>${it ? `${it.tipo === "unica" ? "" : bt("pular", `Não tem em ${mes}`, "bt oco", id)}${bt("apagarItem", it.tipo === "unica" ? "Apagar" : `Apagar de ${mes} em diante`, "bt perigo", id)}` : ""}${cancelar}</form>`);
 }
@@ -124,6 +147,7 @@ function jDebito(id) {
     <label class="campo">Valor da parcela<input name="valor" required inputmode="decimal" autocomplete="off" placeholder="0,00" value="${d ? reais(d.valor) : ""}"></label>
     <div class="dupla"><label class="campo">Total de parcelas<input name="n" type="number" min="1" max="600" required inputmode="numeric" value="${d?.n || ""}"></label><label class="campo">${d ? "Pagas antes do app" : "Quantas já pagou"}<input name="pagas" type="number" min="0" max="599" required inputmode="numeric" value="${d?.pagas || 0}"></label></div>
     <label class="campo">${d ? "1ª parcela no app" : "Próxima parcela em"}<select name="inicio">${opcoes(meses.map(x => [x, N.mesAno(x)]), d?.inicio || m)}</select></label>
+    ${campoGrupo(d ? Fat.grupoConta(db(), d) : "")}
     <p class="erro"></p><button class="bt">${d ? "Salvar" : "Adicionar"}</button>${d ? `${s.falta ? bt("jQuitar", "Quitar de uma vez", "bt oco", id) : ""}${cart ? bt("juntar", "Devolver para a fatura", "bt oco", id) + `<p class="suave">Ela sai de Contas e volta a contar dentro da fatura. O total do mês não muda.</p>` : bt("apagar", "Apagar dívida", "bt perigo", id)}` : ""}${cancelar}</form>`);
 }
 
@@ -145,7 +169,7 @@ function jSalario(ym) {
 
 // ---- faturas ------------------------------------------------------------------------------------
 const NOVA = "+", nomesGrupo = () => N.grupos(db()).map(g => [g.id, g.nome]);
-const escolha = c => `<select data-compra="${esc(c.id)}" aria-label="Categoria de ${esc(c.nome)}">${opcoes([["", "Categoria…"], ...nomesGrupo(), [NOVA, "Criar categoria"]], Fat.grupoDe(db(), c))}</select>`;
+const escolha = (c, sel = Fat.grupoDe(db(), c)) => `<select data-compra="${esc(c.id)}" aria-label="Categoria de ${esc(c.nome)}">${opcoes([["", "Categoria…"], ...nomesGrupo(), [NOVA, "Criar categoria"]], sel)}</select>`;
 const linhaCompra = c => `<div class="linha loja"><span><b>${esc(c.nome)}</b><small>${N.diaMes(c.data)}, ${brl(c.valor)}${c.parc ? `, parcela ${c.parc.k} de ${c.parc.n}` : ""}</small></span>${escolha(c)}</div>`;
 const abre = (id, cab, corpo) => `<details class="abre" data-g="${esc(id)}" ${ui.abertos.has(id) ? "open" : ""}><summary>${cab}</summary>${corpo()}</details>`;
 function vistaFatura() {
@@ -200,17 +224,19 @@ async function lerArquivo(arq) {
 // A escolha vale para a compra e para as outras da mesma loja que ainda estão sem categoria.
 function classificar(id, grupo) {
   const c = vivo(id); if (!c) return;
+  if (c.k !== "compra") { const volta = copia([id]); por({ ...c, grupo: grupo || undefined }); pintar(); if (grupo) avisar(`${c.nome}: ${db()[grupo].nome}.`, volta); return; }
   const k = Fat.chaveLoja(c.nome), irmas = grupo ? N.lista(db(), "compra").filter(x => x.id !== id && !Fat.grupoDe(db(), x) && Fat.chaveLoja(x.nome) === k) : [], volta = copia([id, ...irmas.map(x => x.id), Fat.idRegra(c.nome)]);
   por(...[c, ...irmas].map(x => ({ ...x, grupo }))); por(...Fat.aprender(db(), [c.nome])); pintar();
   if (grupo) avisar(`${c.nome}: ${db()[grupo].nome}${irmas.length ? `, com outras ${irmas.length}` : ""}.`, volta);
 }
 function jGrupo(id, compra = "") {
   const g = vivo(id);
-  abrir(`<form class="pilha" data-f="grupo"><h2>${g ? "Mudar categoria" : "Nova categoria"}</h2><input type="hidden" name="id" value="${esc(g ? id : "")}"><input type="hidden" name="compra" value="${esc(compra)}"><label class="campo">Nome<input name="nome" required maxlength="30" autocomplete="off" value="${esc(g?.nome)}"></label><p class="erro"></p><button class="bt">Salvar</button>${g ? bt("apagarGrupo", "Apagar", "bt perigo", id) + '<p class="suave">As compras dela voltam a ficar sem categoria.</p>' : ""}${cancelar}</form>`);
+  abrir(`<form class="pilha" data-f="grupo"><h2>${g ? "Mudar categoria" : "Nova categoria"}</h2><input type="hidden" name="id" value="${esc(g ? id : "")}"><input type="hidden" name="compra" value="${esc(compra)}"><label class="campo">Nome<input name="nome" required maxlength="30" autocomplete="off" value="${esc(g?.nome)}"></label><p class="erro"></p><button class="bt">Salvar</button>${g ? bt("apagarGrupo", "Apagar", "bt perigo", id) + '<p class="suave">O que estava nela volta a ficar sem categoria.</p>' : ""}${cancelar}</form>`);
 }
 function vCategorias() {
   const n = new Map(); for (const c of N.lista(db(), "compra")) n.set(c.grupo, (n.get(c.grupo) || 0) + 1);
-  return `<div class="topo">${topoSimples("Categorias", "faturas")}</div><div class="corpo pilha estreito"><p class="suave">Elas servem para organizar as faturas.</p><div>${N.grupos(db()).map(g => `<div class="linha"><span><b>${esc(g.nome)}</b><small>${plural(n.get(g.id) || 0, "compra", "compras")}</small></span>${bt("grupo", "Mudar", "linkb", g.id, `aria-label="Mudar ${esc(g.nome)}"`)}</div>`).join("")}</div>${bt("grupo", "Nova categoria", "bt")}</div>`;
+  const nc = new Map(); for (const x of [...N.lista(db(), "item").filter(x => x.lista === "contas" && !Fat.ehFatura(db(), x)), ...N.lista(db(), "debito")]) { const g = Fat.grupoConta(db(), x); nc.set(g, (nc.get(g) || 0) + 1); }
+  return `<div class="topo">${topoSimples("Categorias", ui.volta)}</div><div class="corpo pilha estreito"><p class="suave">São as mesmas em Contas e em Faturas.</p><div>${N.grupos(db()).map(g => `<div class="linha"><span><b>${esc(g.nome)}</b><small>${plural(nc.get(g.id) || 0, "conta", "contas")}, ${plural(n.get(g.id) || 0, "compra", "compras")}</small></span>${bt("grupo", "Mudar", "linkb", g.id, `aria-label="Mudar ${esc(g.nome)}"`)}</div>`).join("")}</div>${bt("grupo", "Nova categoria", "bt")}</div>`;
 }
 
 // ---- consulta da versão antiga --------------------------------------------------------------------
@@ -274,12 +300,13 @@ addEventListener("pointerdown", () => { apertado = true; }, true);
 for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => setTimeout(() => { apertado = false; }, 0), true);
 const depois = f => setTimeout(() => apertado ? depois(f) : f(), apertado ? 30 : 0);
 tela.addEventListener("focusout", () => depois(() => devendo && pintarComCuidado()));
-addEventListener("hashchange", () => { fechar(); if (fase) return; ui.impErro = ""; pintar(true); });
+addEventListener("hashchange", () => { fechar(); if (fase) return; ui.impErro = ""; if (rota() === "categorias" && ["contas", "faturas"].includes(ultima)) ui.volta = ultima; pintar(true); });
 
 // ---- ações ------------------------------------------------------------------------------------
 const A = {
   fechar, inicio: () => { fechar(); fase = "novo"; pintar(); }, jaUso: () => { fase = "nuvem"; pintar(); },
   mes: n => { ui.ym = +n ? N.addMes(ui.ym, +n) : atual(); pintar(true); }, irMes: m => { ui.ym = m; pintar(true); }, visto: () => { por({ ...db().versao2, visto: true }); pintar(); },
+  fatia: id => { if (id !== "outras") { ui.abertos.add("z|" + id); pintar(); } ($(`[data-g="${CSS.escape("z|" + id)}"]`) || $("#gastos details:nth-last-of-type(1)")).scrollIntoView({ block: "center", behavior: "smooth" }); },
   marcar, novoItem: q => jItem("", q), mudar: id => db()[id].k === "debito" ? jValor(id) : jItem(id),
   pular: id => { const ym = ui.ym, v = N.idValor(ym, id), volta = copia([v, N.idFeito(ym, id)]); por({ ...(db()[v] || {}), id: v, k: "valor", ym, item: id, pula: true, del: undefined }); tirar(N.idFeito(ym, id)); fechar(); pintar(); avisar(`${db()[id].nome}: fora de ${N.nomeMes(ym)}.`, volta); },
   apagarItem: id => { const it = db()[id], volta = copia([id]); if (it.inicio >= ui.ym) tirar(id); else por({ ...it, fim: N.addMes(ui.ym, -1) }); fechar(); pintar(); avisar(`${it.nome}: apagado.`, volta); },
@@ -321,8 +348,9 @@ const F = {
   novoCodigo: async f => { const c = await B.trocarCodigo(f.senha); if (!c) return "Senha errada."; ui.codigo = c; fechar(); fase = "codigo"; pintar(); },
   item: f => {
     const v = N.lerValor(f.valor), velho = vivo(f.id), { ym, tipo } = f, id = f.id || novoId("it"), nome = f.nome.trim(); if (!nome) return "Escreva o nome."; if (!v && tipo !== "variavel") return "Escreva o valor.";
-    const antes = velho && N.valorDe(db(), velho, ym), ok = velho && vivo(N.idFeito(ym, id)), rs = [], vm = N.idValor(ym, id);
-    const it = { ...(velho || {}), id, k: "item", nome, tipo, lista: f.lista, inicio: velho?.inicio || ym, fim: tipo === "unica" ? ym : velho?.tipo === "unica" ? undefined : velho?.fim, del: undefined };
+    const cg = f.grupo == null ? { grupo: velho?.grupo, rs: [] } : lerGrupo(f); if (cg.erro) return cg.erro;
+    const antes = velho && N.valorDe(db(), velho, ym), ok = velho && vivo(N.idFeito(ym, id)), rs = [...cg.rs], vm = N.idValor(ym, id);
+    const it = { ...(velho || {}), id, k: "item", nome, tipo, grupo: cg.grupo, lista: f.lista, inicio: velho?.inicio || ym, fim: tipo === "unica" ? ym : velho?.tipo === "unica" ? undefined : velho?.fim, del: undefined };
     if (!velho && tipo !== "variavel") it.valor = v;
     else if (tipo === "variavel" || tipo === "unica" || (f.vale === "so" && velho.tipo === "fixa")) { if (v ? v !== antes : antes != null) rs.push({ id: vm, k: "valor", ym, item: id, valor: v || undefined, del: undefined }); }
     else if (v !== antes || velho.tipo !== "fixa") { rs.push({ id: N.idDesde(ym, id), k: "desde", ym, item: id, valor: v, del: undefined }); if (vivo(vm)) tirar(vm); }
@@ -340,7 +368,8 @@ const F = {
   },
   debito: f => {
     const valor = N.lerValor(f.valor), n = Math.round(+f.n), pagas = Math.round(+f.pagas), nome = f.nome.trim(); if (!nome) return "Escreva o nome."; if (!valor) return "Escreva o valor da parcela."; if (!(n >= 1)) return "Escreva o total de parcelas."; if (!(pagas >= 0 && pagas < n)) return "As já pagas precisam ser menos que o total.";
-    por({ ...(vivo(f.id) || {}), id: f.id || novoId("db"), k: "debito", nome, valor, n, pagas, inicio: f.inicio, del: undefined }); fechar(); pintar(); if (!f.id) avisar(`${nome}: já está em Contas.`);
+    const cg = lerGrupo(f); if (cg.erro) return cg.erro;
+    por(...cg.rs, { ...(vivo(f.id) || {}), id: f.id || novoId("db"), k: "debito", nome, valor, n, pagas, inicio: f.inicio, grupo: cg.grupo, del: undefined }); fechar(); pintar(); if (!f.id) avisar(`${nome}: já está em Contas.`);
   },
   salarioPrev: f => { const valor = N.lerValor(f.valor); if (!valor) return "Escreva o valor."; por({ id: "prev-" + f.ym, k: "previsao", ym: f.ym, valor, del: undefined }); fechar(); pintar(); avisar(`Salário previsto: ${brl(valor)} a partir de ${N.nomeMes(f.ym)}.`); },
   levar: f => {
@@ -374,9 +403,10 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", async e => {
   const t = e.target;
-  if (t.name === "tipo" && t.form?.dataset.f === "item") { $("#ajuda-tipo").textContent = AJUDA[t.value]; const v = $("#vale"); if (v) v.hidden = t.value !== "fixa"; }
+  if (t.name === "grupo" && $("#grupo-novo")) { const n = $("#grupo-novo"); n.hidden = t.value !== NOVA; if (!n.hidden) n.querySelector("input").focus(); }
+  else if (t.name === "tipo" && t.form?.dataset.f === "item") { $("#ajuda-tipo").textContent = AJUDA[t.value]; const v = $("#vale"); if (v) v.hidden = t.value !== "fixa"; }
   else if (t.id === "imp-arq") { const a = t.files[0]; t.value = ""; await lerArquivo(a); }
-  else if (t.dataset.compra) { if (t.value === NOVA) { t.value = Fat.grupoDe(db(), db()[t.dataset.compra]); jGrupo("", t.dataset.compra); } else { t.blur(); classificar(t.dataset.compra, t.value); } }
+  else if (t.dataset.compra) { if (t.value === NOVA) { t.value = ""; jGrupo("", t.dataset.compra); } else { t.blur(); classificar(t.dataset.compra, t.value); } }
   else if (t.id === "manter") { aberto = t.checked; await B.manterAberto(aberto); }
 });
 tela.addEventListener("toggle", e => { const g = e.target.dataset?.g; if (g) ui.abertos[e.target.open ? "add" : "delete"](g); }, true);

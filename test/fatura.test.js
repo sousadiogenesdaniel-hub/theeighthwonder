@@ -72,3 +72,15 @@ test("levar uma parcela para Contas não muda o total de mês nenhum, e ela some
   entra(db, cartao(trn("a", "2026-12-03", "-200.03", "Loja X - Parcela 6/10"), trn("z", "2026-12-04", "-200.00", "Loja X - Parcela 1/10")), "nu", { venc: "2027-01-07" }); assert.deepEqual(F.parceladas(F.compras(db, "nu", "cartao", "2027-01")).map(q => [q.k, F.emContas(db, q)?.id === d.id]).sort((a, b) => a[0] - b[0]), [[1, false], [6, true]]);
   const agora = tot(); db[d.id] = { ...d, del: true }; assert.deepEqual(tot(), agora); // devolver para a fatura também não muda
 });
+test("contas por categoria: escolhida, mesmo nome ou palpite, e a soma é a de Contas", () => {
+  const it = (id, nome, valor, o = {}) => ({ id, k: "item", nome, lista: "contas", tipo: "fixa", inicio: "2026-12", valor, ...o });
+  const db = mapa(it("a", "saude", 10000), it("b", "Farmácia Z", 3000), it("c", "Aluguel", 50000, { grupo: "g-casa" }), it("d", "Coisa", 700), it("e", "Investir", 9000, { lista: "outros" }), it("f", "Fatura do cartão", 100000, { tipo: "variavel" }), { id: "vm-2026-12-f", k: "valor", ym: "2026-12", item: "f", valor: 100000 }, { id: "x", k: "debito", nome: "Empréstimo", valor: 2000, n: 3, pagas: 0, inicio: "2026-12", grupo: "g-apagada" });
+  const ver = ym => { const e = F.porCategoria(db, ym); assert.equal(N.soma(e.grupos, g => g.total), N.soma(N.linhas(db, ym, "contas"), l => l.valor)); assert.ok(e.grupos.every(g => N.soma(g.itens, i => i.valor) === g.total)); return [Object.fromEntries(e.grupos.map(g => [g.nome, g.total])), e.importar, e.sem.map(s => s.id)]; };
+  assert.deepEqual(ver("2026-12"), [{ "Fatura sem categoria": 100000, Casa: 50000, "Saúde": 13000, "Sem categoria": 2700 }, true, ["d", "x"]]);
+  entra(db, cartao(trn("1", "2026-11-03", "-200.00", "Loja X - Parcela 5/10"), trn("2", "2026-11-04", "-300.00", "Supermercado"), trn("3", "2026-11-05", "-100.00", "Drogaria")), "nu", { venc: "2026-12-07" });
+  assert.deepEqual(ver("2026-12").slice(0, 2), [{ "Fatura sem categoria": 60000, Casa: 50000, Mercado: 30000, "Saúde": 23000, "Sem categoria": 2700 }, false]); // 400 a mais que as compras: resto da fatura
+  const p = F.parceladas(F.compras(db, "nu", "cartao", "2026-12"))[0]; db[p.c.id].grupo = "g-compras"; for (const r of F.separar(db, p, { nome: "Celular", inicio: "2026-12", conta: "f" })) db[r.id] = { u: 2, c: 2, ...r };
+  assert.deepEqual(ver("2026-12")[0], { Casa: 50000, "Fatura sem categoria": 40000, Mercado: 30000, "Saúde": 23000, Compras: 20000, "Sem categoria": 2700 }); // a parcela separada não conta de novo
+  db["vm-2026-12-f"].valor = 40001; const m = ver("2026-12")[0]; assert.ok(m.Mercado <= 15001 && m.Mercado >= 14999); // fatura menor que as compras: divide na proporção
+  ver("2027-01"); assert.deepEqual(F.porCategoria(mapa(), "2026-12").grupos, []);
+});

@@ -77,7 +77,7 @@ export function parcelasNaFatura(db, banco, ym) {
   const cs = lista(db, "compra").filter(c => c.banco === banco && c.tipo === "cartao" && c.ym <= ym), ult = cs.reduce((m, c) => c.ym > m ? c.ym : m, "");
   return ult ? soma(cs.filter(c => c.ym === ult && c.parc && c.valor > 0 && addMes(ult, c.parc.n - c.parc.k) >= ym), c => c.valor) : null;
 }
-const bancoDe = (db, x) => x.k !== "item" || x.lista !== "contas" ? "" : x.banco || ["nu", "bb"].find(b => contaDaFatura(db, b)?.id === x.id && lista(db, "compra").some(c => c.banco === b && c.tipo === "cartao")) || "";
+export const bancoDe = (db, x) => x.k !== "item" || x.lista !== "contas" ? "" : x.banco || ["nu", "bb"].find(b => contaDaFatura(db, b)?.id === x.id && lista(db, "compra").some(c => c.banco === b && c.tipo === "cartao")) || "";
 // Variável sem valor no mês: repete o último. Na fatura, o que se repete são as compras à vista; as parcelas seguem o calendário delas e vão acabando.
 function ultimo(db, x, ym) {
   for (let i = 1, m = addMes(ym, -1); i <= 36 && m >= x.inicio; i++, m = addMes(m, -1)) {

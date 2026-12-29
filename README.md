@@ -6,6 +6,7 @@ tudo é registrado à mão ou lido de um arquivo que a própria pessoa escolhe.
 ## O que faz (versão 2)
 
 - **Contas:** lista com check. Cada conta é *fixa* (repete o valor), *variável* (todo mês tem, com outro valor) ou *só neste mês*. As parcelas das dívidas aparecem sozinhas e somem quando acabam.
+- **Categorias e pizza:** cada conta ou dívida tem uma categoria, as mesmas de Faturas. A pizza de Contas mostra o mês inteiro, e a fatura importada se divide pelas categorias das compras.
 - **Outros:** segunda lista com check, para investimentos, doações e o que mais a pessoa quiser separar.
 - **Placar do mês:** receitas líquidas menos tudo o que já tem check, nas duas listas.
 - **Receitas:** salário (um ou mais), 13º, férias, diárias ou outra com nome livre. Impostos e taxas saem do bruto. O salário pode ser repetido no mês seguinte com um toque.
@@ -49,7 +50,8 @@ versão 1), `js/cripto.js`, `js/dados.js` (armazenamento e junção), `js/sync.j
 ## Próximas etapas
 
 1. **Aba Investimentos** (pedida em dezembro de 2026; lembrar na próxima conversa).
-2. Levar outros itens da fatura para Contas ou Outros (parcelas já vão).
-3. O que o uso mostrar que falta.
+2. **Aba de análises e padrões**, para onde vão todos os gráficos (pizza de Contas, estudo de Faturas, barras de Dívidas).
+3. Levar outros itens da fatura para Contas ou Outros (parcelas já vão).
+4. O que o uso mostrar que falta.
 
 Fonte Archivo, licença OFL (`fonts/LICENSE.txt`).

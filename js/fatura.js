@@ -1,5 +1,5 @@
 // Lê a fatura do cartão ou o extrato da conta (OFX ou CSV) no próprio aparelho e estuda os gastos por categoria. Nada daqui usa a rede.
-import { addDias, addMes, difMes, lista, vivo, soma } from "./nucleo.js";
+import { addDias, addMes, difMes, lista, vivo, soma, linhas, grupos, bancoDe as bancoDaConta, contaDaFatura, calendario } from "./nucleo.js";
 
 export function decodificar(bytes) { try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); } }
 const semAcento = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -116,4 +116,29 @@ export function estudo(db, cs) {
   const conta = cs[0]?.tipo === "conta", uso = conta ? cs.filter(c => c.valor > 0) : cs, junta = (chave, nome) => { const g = new Map(); for (const c of uso) { const k = chave(c); if (!g.has(k)) g.set(k, { id: k, nome: nome(c, k), total: 0, itens: [] }); const x = g.get(k); x.total += c.valor; x.itens.push(c); } return [...g.values()].sort((a, b) => b.total - a.total || (a.nome < b.nome ? -1 : 1)); };
   const total = soma(uso, c => c.valor), grupos = junta(c => grupoDe(db, c), (_, k) => k ? db[k].nome : "Sem categoria").map(g => ({ ...g, parte: total > 0 ? g.total / total : 0 }));
   return { total, grupos, sem: uso.filter(c => !grupoDe(db, c)), lojas: junta(c => chaveLoja(c.nome), c => c.nome).filter(l => l.total > 0).slice(0, 5), parcelas: soma(uso.filter(c => c.parc), c => c.valor), velhas: soma(uso.filter(c => c.parc?.k > 1), c => c.valor), entrou: conta ? -soma(cs.filter(c => c.valor < 0), c => c.valor) : 0 };
+}
+
+// ---- contas por categoria -------------------------------------------------------------------------
+// A categoria de uma conta ou dívida: a escolhida; sem isso, a de mesmo nome, a da compra que virou parcela ou o palpite pelo nome.
+export function grupoConta(db, x) {
+  if (vivo(db, x.grupo)) return x.grupo; const n = t => semAcento(t).toLowerCase().trim();
+  return grupos(db).find(g => n(g.nome) === n(x.nome))?.id || x.loja && lista(db, "compra").find(c => chaveLoja(c.nome) === x.loja && grupoDe(db, c))?.grupo || categoria(db, x.nome);
+}
+export const ehFatura = (db, x) => !!x.banco || Object.keys(BANCOS).some(b => contaDaFatura(db, b)?.id === x.id);
+// Para onde vai o dinheiro de Contas num mês. A fatura importada se divide pelas categorias das compras, sem as parcelas que já têm linha própria,
+// e o que sobrar dela fica em "Fatura sem categoria". A soma é sempre a de Contas.
+export function porCategoria(db, ym) {
+  const gs = new Map(), sem = [], ls = linhas(db, ym, "contas").filter(x => x.valor > 0); let importar = false;
+  const põe = (id, nome, valor, de) => { if (!valor) return; if (!gs.has(id)) gs.set(id, { id, nome, total: 0, itens: [] }); const g = gs.get(id); g.total += valor; g.itens.push({ nome: de, valor }); }, solta = (v, de) => põe("fatura", "Fatura sem categoria", v, de);
+  for (const x of ls) {
+    const r = db[x.id], fat = r.k === "item" && ehFatura(db, r), b = fat ? bancoDaConta(db, r) : "", cs = b ? compras(db, b, "cartao", ym) : [];
+    if (cs.length) {
+      const fora = new Set(parceladas(cs).filter(p => { const d = emContas(db, p); return d && calendario(db, d).some(c => c.ym === ym); }).map(p => p.c)), es = estudo(db, cs.filter(c => !fora.has(c))).grupos.filter(g => g.total > 0), base = soma(es, g => g.total), cabe = Math.min(1, x.valor / base);
+      let resto = x.valor; for (const g of es) { const v = Math.floor(g.total * cabe); resto -= v; if (g.id) põe(g.id, g.nome, v, `${x.nome}: ${g.itens.length} ${g.itens.length === 1 ? "compra" : "compras"}`); else solta(v, "Compras sem categoria"); }
+      solta(resto, "Resto da fatura"); continue;
+    }
+    const g = fat && !vivo(db, r.grupo) ? "" : grupoConta(db, r);
+    if (g) põe(g, db[g].nome, x.valor, x.nome); else if (fat) { importar = true; solta(x.valor, x.nome); } else { sem.push(r); põe("", "Sem categoria", x.valor, x.nome); }
+  }
+  const total = soma(ls, x => x.valor); return { total, sem, importar, grupos: [...gs.values()].sort((a, b) => b.total - a.total || (a.nome < b.nome ? -1 : 1)).map(g => ({ ...g, parte: g.total / total })) };
 }
