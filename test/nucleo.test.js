@@ -66,3 +66,20 @@ test("em 2.000 cenários: o placar é sempre a soma das linhas, e a dívida paga
     const cal = N.calendario(db, db.d); assert.equal(cal.length, n - pagas); for (const c of cal) Object.assign(db, mapa(ok(c.ym, "d", db.d.valor))); assert.equal(N.situacao(db, db.d).falta, 0); assert.equal(N.linhas(db, N.addMes(cal.at(-1).ym, 1), "contas").some(l => l.id === "d"), false);
   }
 });
+test("previsão: fecha com o placar de Contas, separa o certo do estimado e repete o último valor", () => {
+  const db = mapa(rec("s"), rec("dt", { tipo: "decimo", bruto: 300000 }), item("net", { valor: 10000 }), item("luz", { tipo: "variavel" }), ok("2026-12", "luz", 5000), item("inv", { lista: "outros", valor: 50000 }), deb());
+  const p = N.prever(db, "2027-01"); assert.deepEqual([p.entra, p.estimada, p.certo, p.sai, p.sobra, p.acabam], [600000, true, 20000, 75000, 525000, []]); // 13º não se repete
+  assert.deepEqual(N.prever(db, "2027-02").acabam, ["Curso"]); assert.equal(N.prever(db, "2027-03").sobra, 535000);
+  db[N.idValor("2027-02", "luz")] = { id: N.idValor("2027-02", "luz"), k: "valor", ym: "2027-02", item: "luz", valor: 8000 }; assert.deepEqual(["2027-01", "2027-02", "2027-12"].map(m => N.prever(db, m).variam[0].valor), [5000, 8000, 8000]);
+  db.x = rec("x", { ym: "2027-01", tipo: "diarias", bruto: 40000 }); assert.equal(N.prever(db, "2027-01").entra, 640000); db.y = rec("y", { ym: "2027-01", bruto: 610000 }); const q = N.prever(db, "2027-01"); assert.deepEqual([q.entra, q.estimada, q.sobra], [650000, false, N.placar(db, "2027-01").depois]);
+});
+test("previsão: salário informado vale do mês dito em diante, até cair outro", () => {
+  const db = mapa(rec("s"), { id: "prev-2027-04", k: "previsao", ym: "2027-04", valor: 800000 }), v = () => ["2026-11", "2027-03", "2027-04", "2027-09"].map(m => N.salarioPrevisto(db, m)); assert.deepEqual(v(), [0, 600000, 800000, 800000]); db.t = rec("t", { ym: "2027-05", bruto: 810000 }); assert.equal(N.salarioPrevisto(db, "2027-09"), 810000);
+});
+test("previsão da fatura: as compras à vista se repetem e as parcelas vão acabando, separadas ou não", () => {
+  const c = (id, valor, parc) => ({ id, k: "compra", banco: "nu", tipo: "cartao", ym: "2026-12", data: "2026-11-05", nome: id, valor, grupo: "", ...(parc ? { parc } : {}) });
+  const db = mapa(rec("s"), item("fat", { nome: "Fatura do cartão", tipo: "variavel" }), ok("2026-12", "fat", 100000), c("a", 20000, { k: 5, n: 7 }), c("b", 10000, { k: 1, n: 2 }), c("m", 70000)), ms = ["2027-01", "2027-02", "2027-03"], tot = () => ms.map(m => [N.prever(db, m).sai, N.prever(db, m).certo]);
+  assert.deepEqual(tot(), [[100000, 30000], [90000, 20000], [70000, 0]]);
+  Object.assign(db, mapa({ ...db.fat, banco: "nu" }, deb({ nome: "Celular", valor: 20000, n: 7, pagas: 5, inicio: "2027-01", cartao: "nu" }))); assert.deepEqual(tot(), [[100000, 30000], [90000, 20000], [70000, 0]]); assert.deepEqual(N.prever(db, "2027-01").parcelas.map(x => x.valor), [20000, 10000]);
+  for (const m of ms) assert.equal(N.prever(db, m).sai, N.placar(db, m).falta);
+});

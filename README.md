@@ -11,6 +11,7 @@ tudo é registrado à mão ou lido de um arquivo que a própria pessoa escolhe.
 - **Receitas:** salário (um ou mais), 13º, férias, diárias ou outra com nome livre. Impostos e taxas saem do bruto. O salário pode ser repetido no mês seguinte com um toque.
 - **Dívidas:** quanto falta, parcelas de cada mês e quitação de uma vez.
 - **Faturas:** Nubank e Banco do Brasil, em abas separadas, só para consulta. Lê fatura do cartão ou extrato da conta em OFX ou CSV e estuda os gastos por categoria.
+- **Previsão:** os próximos 12 meses, com o que já está comprometido, o que é estimativa e quanto deve sobrar.
 - **Dois aparelhos:** sincroniza por um repositório privado do próprio dono, com tudo criptografado antes de sair do aparelho.
 
 ## Regras
@@ -19,6 +20,7 @@ tudo é registrado à mão ou lido de um arquivo que a própria pessoa escolhe.
 - Conta variável ainda sem valor mostra o último como referência (≈) e pergunta o valor na hora do check.
 - Mudar o valor de uma fixa vale daquele mês em diante ou só naquele mês. Os meses anteriores não mudam.
 - Não pagar uma parcela num mês empurra o fim da dívida em um mês.
+- **Previsão:** usa as mesmas linhas de Contas e Outros. Fixas, dívidas e parcelas têm valor certo; as variáveis repetem o último valor. Na fatura, repetem-se as compras à vista e as parcelas seguem até acabar. O salário é o último recebido ou o que a pessoa informar a partir de um mês.
 - As faturas não mexem no placar. A fatura do cartão conta no mês em que vence; o extrato, no mês de cada lançamento.
 - Importar de novo o mesmo período troca o que havia e mantém as categorias escolhidas. A categoria escolhida para uma loja vale para as próximas compras dela; loja com compras de categorias diferentes volta a perguntar.
 - Compra parcelada no cartão já está dentro da fatura. Levada para Contas, ganha check próprio, e a conta da fatura mostra o total menos ela: as duas somam o que é pago, sem duplicar. O valor digitado e gravado na conta da fatura é sempre o total.
@@ -46,7 +48,8 @@ versão 1), `js/cripto.js`, `js/dados.js` (armazenamento e junção), `js/sync.j
 
 ## Próximas etapas
 
-1. Levar um item da fatura para Contas, Outros ou Dívidas.
-2. O que o uso mostrar que falta.
+1. **Aba Investimentos** (pedida em dezembro de 2026; lembrar na próxima conversa).
+2. Levar outros itens da fatura para Contas ou Outros (parcelas já vão).
+3. O que o uso mostrar que falta.
 
 Fonte Archivo, licença OFL (`fonts/LICENSE.txt`).

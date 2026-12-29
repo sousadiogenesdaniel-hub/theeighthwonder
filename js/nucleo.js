@@ -67,8 +67,23 @@ export function valorDe(db, x, ym) { // null: variável ainda sem valor neste m�
   const d = lista(db, "desde").filter(d => d.item === x.id && d.ym <= ym).sort((a, b) => a.ym < b.ym ? 1 : -1)[0];
   return d ? d.valor : x.valor ?? null;
 }
+// A conta de Contas que é a fatura de um banco: a que a pessoa ligou a ele ou, sem isso, a que tem nome de fatura.
+export function contaDaFatura(db, banco) {
+  const cs = lista(db, "item").filter(x => x.lista === "contas"), nome = banco === "nu" ? /nubank/i : /banco do brasil/i;
+  return cs.find(x => x.banco === banco) || cs.find(x => !x.banco && nome.test(x.nome)) || cs.find(x => !x.banco && /fatura|cart[aã]o/i.test(x.nome)) || null;
+}
+// Quanto da fatura de um mês são compras parceladas. Se ela ainda não foi importada, conta o que sobra das parcelas da última. null: não dá para saber.
+export function parcelasNaFatura(db, banco, ym) {
+  const cs = lista(db, "compra").filter(c => c.banco === banco && c.tipo === "cartao" && c.ym <= ym), ult = cs.reduce((m, c) => c.ym > m ? c.ym : m, "");
+  return ult ? soma(cs.filter(c => c.ym === ult && c.parc && c.valor > 0 && addMes(ult, c.parc.n - c.parc.k) >= ym), c => c.valor) : null;
+}
+const bancoDe = (db, x) => x.k !== "item" || x.lista !== "contas" ? "" : x.banco || ["nu", "bb"].find(b => contaDaFatura(db, b)?.id === x.id && lista(db, "compra").some(c => c.banco === b && c.tipo === "cartao")) || "";
+// Variável sem valor no mês: repete o último. Na fatura, o que se repete são as compras à vista; as parcelas seguem o calendário delas e vão acabando.
 function ultimo(db, x, ym) {
-  for (let i = 1, m = addMes(ym, -1); i <= 12 && m >= x.inicio; i++, m = addMes(m, -1)) { const v = vivo(db, idFeito(m, x.id))?.valor ?? vivo(db, idValor(m, x.id))?.valor; if (v != null) return v; }
+  for (let i = 1, m = addMes(ym, -1); i <= 36 && m >= x.inicio; i++, m = addMes(m, -1)) {
+    const v = vivo(db, idFeito(m, x.id))?.valor ?? vivo(db, idValor(m, x.id))?.valor; if (v == null) continue;
+    const b = bancoDe(db, x), la = b ? parcelasNaFatura(db, b, m) : null; return la == null ? v : Math.max(0, v - la) + parcelasNaFatura(db, b, ym);
+  }
   return x.valor ?? 0;
 }
 // As parcelas que passam pelo app, mês a mês. Pular um mês empurra o fim.
@@ -87,7 +102,7 @@ export function situacao(db, d) {
 // ligada àquele banco (item.banco) mostra o total da fatura menos as separadas. O que fica gravado na conta é sempre o total da fatura.
 export const separado = (db, ym, banco) => soma(lista(db, "debito").filter(d => d.cartao === banco && calendario(db, d).some(x => x.ym === ym)), d => vivo(db, idFeito(ym, d.id))?.valor ?? valorDe(db, d, ym));
 export function linhas(db, ym, qual) {
-  const linha = (x, o) => { const f = vivo(db, idFeito(ym, x.id)), v = f ? f.valor : valorDe(db, x, ym); return { id: x.id, k: x.k, nome: x.nome, tipo: x.tipo, valor: v ?? ultimo(db, x, ym), aprox: v == null, pago: !!f, em: f?.data, ...o }; };
+  const linha = (x, o) => { const f = vivo(db, idFeito(ym, x.id)), v = f ? f.valor : valorDe(db, x, ym); return { id: x.id, k: x.k, nome: x.nome, tipo: x.tipo, valor: v ?? ultimo(db, x, ym), aprox: v == null, pelaFatura: v == null && !!bancoDe(db, x), pago: !!f, em: f?.data, ...o }; };
   const r = lista(db, "item").filter(x => x.lista === qual && x.inicio <= ym && (!x.fim || ym <= x.fim) && !vivo(db, idValor(ym, x.id))?.pula).sort(porCriacao).map(x => { const l = linha(x), sep = x.banco ? separado(db, ym, x.banco) : 0; return sep ? { ...l, bruto: l.valor, sep, valor: Math.max(0, l.valor - sep) } : l; });
   if (qual === "contas") for (const d of lista(db, "debito").sort(porCriacao)) { const p = calendario(db, d).find(x => x.ym === ym); if (p) r.push(linha(d, { tipo: "parcela", parc: p.k, n: d.n, cartao: d.cartao, quitada: d.quitada === ym })); }
   return r;
@@ -101,6 +116,23 @@ export function placar(db, ym) {
 export function pendentes(db, ym) {
   const r = []; for (let i = 1; i <= 12; i++) { const m = addMes(ym, -i), n = [...linhas(db, m, "contas"), ...linhas(db, m, "outros")].filter(x => !x.pago).length; if (n) r.push({ ym: m, n }); }
   return r;
+}
+
+// ---- previsão -----------------------------------------------------------------------------------
+// O salário esperado: o último recebido, ou o que a pessoa disse que vai receber de um mês em diante ("prev-mês"), até cair outro depois dele.
+export function salarioPrevisto(db, ym) {
+  const sal = lista(db, "receita").filter(r => r.tipo === "salario" && r.ym <= ym), m = sal.reduce((a, r) => r.ym > a ? r.ym : a, ""), p = lista(db, "previsao").filter(p => p.ym <= ym).sort((a, b) => a.ym < b.ym ? 1 : -1)[0];
+  return p && p.ym > m ? p.valor : soma(sal.filter(r => r.ym === m), liquido);
+}
+// Um mês futuro com as mesmas linhas de Contas e Outros. Certo: dívidas, parcelas do cartão e contas fixas. Estimado: o que varia e, sem receita lançada, o salário.
+export function prever(db, ym) {
+  const rs = receitas(db, ym), tem = rs.some(r => r.tipo === "salario"), entra = soma(rs, liquido) + (tem ? 0 : salarioPrevisto(db, ym)), ls = linhas(db, ym, "contas"), parcelas = ls.filter(x => x.k === "debito"), fixas = ls.filter(x => x.k === "item" && x.tipo !== "variavel"), variam = [];
+  for (const x of ls.filter(x => x.k === "item" && x.tipo === "variavel")) { // da fatura, a parte que já é parcela vai para o lado do certo
+    const b = bancoDe(db, db[x.id]), p = b ? Math.min(x.valor, Math.max(0, (parcelasNaFatura(db, b, ym) || 0) - (x.sep || 0))) : 0;
+    if (p) parcelas.push({ id: x.id, nome: `${x.nome}: parcelas`, valor: p }); variam.push(p ? { ...x, nome: `${x.nome}: o resto`, valor: x.valor - p } : x);
+  }
+  const v = l => soma(l, x => x.valor), outros = linhas(db, ym, "outros"), sai = v(ls) + v(outros);
+  return { ym, entra, estimada: !tem, parcelas, fixas, variam, outros, certo: v(parcelas) + v(fixas), sai, sobra: entra - sai, acabam: lista(db, "debito").filter(d => !d.quitada && calendario(db, d).at(-1)?.ym === ym).map(d => d.nome) };
 }
 
 // ---- categorias das faturas -----------------------------------------------------------------------

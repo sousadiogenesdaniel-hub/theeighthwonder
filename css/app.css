@@ -61,7 +61,8 @@ input:not([type=checkbox]), select { min-height: 48px; padding: 8px 12px; border
 .icone:disabled { opacity: .3; cursor: default; }
 .aprox { color: var(--cinza); font-weight: 500; }
 .desc { display: grid; grid-template-columns: minmax(0, 1fr) 88px 36px; gap: 6px; margin-top: 8px; align-items: center; } .desc input { width: 100%; padding: 8px; } .desc .icone { width: 36px; }
-.cat { flex: 1; padding: 8px 0; } .cat .barra { min-height: 30px; } .cat small { margin-top: 6px; } .parc { padding-bottom: 6px; } .parc > .linkb { margin-top: 2px; } .fatos { margin: 8px 0 0; padding-left: 20px; } .fatos li + li { margin-top: 8px; }
+.cat { flex: 1; padding: 8px 0; } .cat .barra { min-height: 30px; } .cat small { margin-top: 6px; } .trilho i.passou { background: var(--alerta); } .orc[aria-pressed=true] { margin: 0 -10px; padding: 8px 10px 12px; width: calc(100% + 20px); border-radius: 12px; background: var(--nevoa); }
+.parc { padding-bottom: 6px; } .parc > .linkb { margin-top: 2px; } .fatos { margin: 8px 0 0; padding-left: 20px; } .fatos li + li { margin-top: 8px; }
 
 #aviso { position: fixed; z-index: 20; left: 16px; right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); display: flex; justify-content: center; pointer-events: none; } #aviso div { pointer-events: auto; display: flex; align-items: center; gap: 16px; max-width: 520px; padding: 12px 18px; border-radius: 14px; background: var(--tinta); color: #fff; box-shadow: 0 0 0 2px #ffffff40; } #aviso button { color: var(--ouro); font-weight: 700; min-height: 32px; }
 dialog { width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px; border: 0; border-radius: 18px; color: inherit; } dialog::backdrop { background: rgba(6, 30, 23, .6); }

@@ -101,7 +101,6 @@ export function importar(db, { banco, tipo, venc, itens }) {
 export const parceladas = cs => cs.filter(c => c.parc && c.valor > 0).map(c => { const faltam = c.parc.n - c.parc.k; return { c, ...c.parc, faltam, resto: faltam * c.valor, ate: addMes(c.ym, faltam) }; }).sort((a, b) => b.resto - a.resto || b.c.valor - a.c.valor);
 // A mesma compra volta em cada fatura com outro número de parcela: loja, total de parcelas e mês final é que não mudam. O valor pode variar centavos.
 export const emContas = (db, p) => lista(db, "debito").find(d => d.cartao === p.c.banco && d.loja === chaveLoja(p.c.nome) && d.nCartao === p.n && d.ate === p.ate && Math.abs(d.vCartao - p.c.valor) <= 5) || null;
-export const contaDaFatura = (db, banco) => { const cs = lista(db, "item").filter(x => x.lista === "contas"); return cs.find(x => x.banco === banco) || cs.find(x => !x.banco && semAcento(x.nome).toLowerCase().includes(banco === "nu" ? "nubank" : "banco do brasil")) || cs.find(x => !x.banco && /fatura|cart[aã]o/i.test(x.nome)) || null; };
 // O primeiro mês em que faz sentido separar: o da fatura ou o atual, e o seguinte se a fatura dele já teve check.
 export function comecaEm(db, p, conta, atual) { const m = p.c.ym > atual ? p.c.ym : atual; return conta && vivo(db, `ok-${m}-${conta.id}`) ? addMes(m, 1) : m; }
 export function separar(db, p, { nome, inicio, conta }) {
