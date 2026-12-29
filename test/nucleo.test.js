@@ -83,3 +83,19 @@ test("previsão da fatura: as compras à vista se repetem e as parcelas vão aca
   Object.assign(db, mapa({ ...db.fat, banco: "nu" }, deb({ nome: "Celular", valor: 20000, n: 7, pagas: 5, inicio: "2027-01", cartao: "nu" }))); assert.deepEqual(tot(), [[100000, 30000], [90000, 20000], [70000, 0]]); assert.deepEqual(N.prever(db, "2027-01").parcelas.map(x => x.valor), [20000, 10000]);
   for (const m of ms) assert.equal(N.prever(db, m).sai, N.placar(db, m).falta);
 });
+test("ajustar um mês: só nele ou dele em diante, em cada tipo de conta", () => {
+  const novo = () => mapa(rec("s"), item("net", { valor: 10000 }), item("luz", { tipo: "variavel" }), ok("2026-12", "luz", 5000), item("inv", { lista: "outros", valor: 50000 }), item("doar", { lista: "outros", tipo: "variavel" }), ok("2026-12", "doar", 170000), deb());
+  const val = (db, id) => ["2027-01", "2027-02", "2027-03"].map(m => [...N.linhas(db, m, "contas"), ...N.linhas(db, m, "outros")].find(x => x.id === id).valor), poe = (db, novos, vale, ym = "2027-01") => { const rs = N.ajustar(db, ym, novos, vale); for (const r of rs) db[r.id] = { u: 9, c: 9, ...r }; return rs.length; };
+  let db = novo(), antes = N.prever(db, "2027-01").sobra; assert.equal(poe(db, { luz: 5000, d: 1, net: 10000 }, "so"), 0); // igual ao que estava, ou dívida: nada
+  assert.equal(poe(db, { luz: 3000, net: 9000, inv: 0, doar: 60000 }, "so"), 4); assert.equal(N.prever(db, "2027-01").sobra, antes + 2000 + 1000 + 50000 + 110000);
+  assert.deepEqual(["luz", "net", "inv", "doar"].map(id => val(db, id)), [[3000, 5000, 5000], [9000, 10000, 10000], [0, 50000, 50000], [60000, 170000, 170000]]);
+  db[N.idFeito("2027-01", "luz")] = ok("2027-01", "luz", 3000); assert.deepEqual(val(db, "luz"), [3000, 5000, 5000]); assert.equal(poe(db, { luz: 100 }, "so"), 0); // já paga não muda
+  poe(db, { net: 8000, doar: 65000 }, "frente"); assert.deepEqual([val(db, "net"), val(db, "doar")], [[8000, 8000, 8000], [65000, 65000, 65000]]); // troca o "só" de antes
+  poe(db, { luz: 7000 }, "frente", "2027-02"); assert.deepEqual(val(db, "luz"), [3000, 7000, 7000]);
+  db = mapa(item("gas", { tipo: "variavel", inicio: "2027-01" })); poe(db, { gas: 4000 }, "so"); assert.deepEqual(val(db, "gas"), [4000, 4000, 4000]); // sem outro valor para repetir
+  assert.deepEqual([{ id: "a", nome: "Doação" }, { id: "it-ct1", nome: "Projeto" }, { id: "b", nome: "Investir" }].map(x => N.ehDoacao({ ct1: { cat: "cat-doacao" } }, x)), [true, true, false]);
+});
+test("ajustar a fatura: o valor é o total dela, e a parcela separada continua à parte", () => {
+  const db = mapa(rec("s"), item("fat", { nome: "Fatura do cartão", tipo: "variavel", banco: "nu" }), ok("2026-12", "fat", 100000), deb({ nome: "Celular", valor: 20000, n: 7, pagas: 5, inicio: "2027-01", cartao: "nu" })), antes = N.prever(db, "2027-01").sobra;
+  for (const r of N.ajustar(db, "2027-01", { fat: 90000 }, "so")) db[r.id] = { u: 9, ...r }; assert.equal(N.prever(db, "2027-01").sobra, antes + 10000); assert.equal(N.linhas(db, "2027-01", "contas")[0].bruto, 90000); assert.equal(N.linhas(db, "2027-02", "contas")[0].bruto, 100000);
+});

@@ -56,7 +56,7 @@ export const aRepetir = (db, ym) => { const ja = new Set(receitas(db, ym).map(r 
 // ---- listas com check ---------------------------------------------------------------------------
 // item {nome, lista: "contas" | "outros", tipo, valor?, inicio, fim?}. fixa: repete o valor. variavel: todo mês tem, com outro valor. unica: só no mês dela.
 // debito {nome, valor da parcela, n: total, pagas: antes de entrar no app, inicio: mês da parcela pagas+1, quitada?: mês}. Aparece em Contas até acabar.
-// "vm-mês-id" {valor} ou {pula}: vale só naquele mês. "vd-mês-id" {valor}: vale daquele mês em diante.
+// "vm-mês-id" {valor} ou {pula}: vale só naquele mês. Numa variável, os meses seguintes repetem o último valor, menos os que têm "so". "vd-mês-id" {valor}: vale daquele mês em diante.
 // "ok-mês-id" {valor, data}: o check. O id fixo impede que dois aparelhos marquem a mesma conta duas vezes.
 export const TIPOS_ITEM = { fixa: "Fixa: o mesmo valor todo mês", variavel: "Variável: o valor muda", unica: "Só neste mês" };
 export const idValor = (ym, id) => `vm-${ym}-${id}`, idDesde = (ym, id) => `vd-${ym}-${id}`, idFeito = (ym, id) => `ok-${ym}-${id}`;
@@ -80,9 +80,10 @@ export function parcelasNaFatura(db, banco, ym) {
 export const bancoDe = (db, x) => x.k !== "item" || x.lista !== "contas" ? "" : x.banco || ["nu", "bb"].find(b => contaDaFatura(db, b)?.id === x.id && lista(db, "compra").some(c => c.banco === b && c.tipo === "cartao")) || "";
 // Variável sem valor no mês: repete o último. Na fatura, o que se repete são as compras à vista; as parcelas seguem o calendário delas e vão acabando.
 function ultimo(db, x, ym) {
-  for (let i = 1, m = addMes(ym, -1); i <= 36 && m >= x.inicio; i++, m = addMes(m, -1)) {
-    const v = vivo(db, idFeito(m, x.id))?.valor ?? vivo(db, idValor(m, x.id))?.valor; if (v == null) continue;
-    const b = bancoDe(db, x), la = b ? parcelasNaFatura(db, b, m) : null; return la == null ? v : Math.max(0, v - la) + parcelasNaFatura(db, b, ym);
+  const no = m => vivo(db, idFeito(m, x.id))?.valor ?? vivo(db, idValor(m, x.id))?.valor, ms = []; let so;
+  for (let i = 1, m = addMes(ym, -1); i <= 36 && m >= x.inicio; i++, m = addMes(m, -1)) if (no(m) != null) { if (vivo(db, idValor(m, x.id))?.so) so ||= m; else { ms.push(m); break; } }
+  for (const m of so ? [...ms, so] : ms) { // sem outro mês para repetir, serve o que valia só para um
+    const v = no(m), b = bancoDe(db, x), la = b ? parcelasNaFatura(db, b, m) : null; return la == null ? v : Math.max(0, v - la) + parcelasNaFatura(db, b, ym);
   }
   return x.valor ?? 0;
 }
@@ -134,6 +135,18 @@ export function prever(db, ym) {
   const v = l => soma(l, x => x.valor), outros = linhas(db, ym, "outros"), sai = v(ls) + v(outros);
   return { ym, entra, estimada: !tem, parcelas, fixas, variam, outros, certo: v(parcelas) + v(fixas), sai, sobra: entra - sai, acabam: lista(db, "debito").filter(d => !d.quitada && calendario(db, d).at(-1)?.ym === ym).map(d => d.nome) };
 }
+
+// ---- ajustar um mês -----------------------------------------------------------------------------
+// Os registros que põem valores novos num mês. novos: {id: centavos}; na fatura, o total dela. vale: "so" neste mês ou "frente", dele em diante.
+export function ajustar(db, ym, novos, vale) {
+  return [...linhas(db, ym, "contas"), ...linhas(db, ym, "outros")].filter(l => l.k === "item" && !l.pago && novos[l.id] != null && novos[l.id] !== (l.bruto ?? l.valor)).flatMap(l => {
+    const vm = idValor(ym, l.id), r = { ym, item: l.id, valor: novos[l.id], del: undefined };
+    if (l.tipo === "fixa" && vale === "frente") return [{ id: idDesde(ym, l.id), k: "desde", ...r }, ...(vivo(db, vm) ? [{ id: vm, k: "valor", del: true }] : [])];
+    return [{ id: vm, k: "valor", ...r, ...(l.tipo === "variavel" && vale === "so" ? { so: true } : {}) }];
+  });
+}
+// Doação: pelo nome ou porque já era doação no app antigo.
+export const ehDoacao = (db, x) => /doa[cç]|d[ií]zimo|oferta/i.test(x.nome) || db[x.id.replace(/^it-/, "")]?.cat === "cat-doacao" || x.id === "it-cat-doacao";
 
 // ---- categorias das faturas -----------------------------------------------------------------------
 export const PADRAO = [["cat-mercado", "Mercado"], ["cat-lanchonete", "Lanchonete"], ["cat-transporte", "Transporte"], ["cat-saude", "Saúde"], ["cat-diversao", "Diversão"], ["casa", "Casa"], ["roupa", "Roupa"], ["educacao", "Educação"], ["compras", "Compras"]]

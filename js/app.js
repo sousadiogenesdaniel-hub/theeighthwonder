@@ -11,7 +11,7 @@ const $ = s => document.querySelector(s), tela = $("#tela"), menu = $("#menu"), 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 const hoje = () => N.iso(new Date()), atual = () => hoje().slice(0, 7);
 const db = () => D.db, vivo = id => N.vivo(db(), id);
-const ui = { ym: atual(), banco: "nu", tipo: "", fym: "", imp: null, impErro: "", abertos: new Set(), aym: "", pym: "", volta: "faturas", codigo: null };
+const ui = { ym: atual(), banco: "nu", tipo: "", fym: "", imp: null, impErro: "", abertos: new Set(), aym: "", aj: null, volta: "faturas", codigo: null };
 let dia = hoje(), fase = "", aberto = false;
 
 // ---- pedaços ----------------------------------------------------------------------------------
@@ -152,16 +152,54 @@ function jDebito(id) {
 }
 
 // ---- previsão -----------------------------------------------------------------------------------
-const PARTES = [["parcelas", "Dívidas e parcelas", "#f2a48f", "Já comprometido, valor certo"], ["fixas", "Contas fixas", "#f7d488", "Já comprometido, valor certo"], ["variam", "Contas que variam", "#8fd0ee", "Estimativa: repete o último valor"], ["outros", "Outros", "#c9b8f0", "Investimentos, doações e o que mais você separa"]];
+const PARTES = [["parcelas", "Dívidas e parcelas", "#f2a48f"], ["fixas", "Contas fixas", "#f7d488"], ["variam", "Contas que variam", "#8fd0ee"], ["outros", "Outros", "#c9b8f0"]];
 function vPrevisao() {
-  const ms = Array.from({ length: 12 }, (_, i) => N.prever(db(), N.addMes(atual(), i + 1))), p = ms.find(x => x.ym === ui.pym) || ms[0], mes = N.nomeMes(p.ym), v = l => N.soma(l, x => x.valor), falta = p.sobra < 0;
+  const ms = Array.from({ length: 12 }, (_, i) => N.prever(db(), N.addMes(atual(), i + 1))), p = ms[0], mes = N.nomeMes(p.ym), v = l => N.soma(l, x => x.valor), falta = p.sobra < 0;
   const partes = [...PARTES.map(([k, t, c]) => [t, v(p[k]), c]), [falta ? p.entra ? "Vai faltar" : "Vai precisar de" : "Sobra", Math.abs(p.sobra), "#dcee9c"]], maior = Math.max(1, ...ms.map(x => Math.abs(x.sobra)));
-  return `<div class="topo"><div class="barra"><h1 style="font-size:20px">Previsão</h1><a class="icone" style="margin-right:-12px" href="#ajustes" aria-label="Ajustes">${svg(I.ajustes)}</a></div><div class="situacao"><div><p class="rotulo">${falta ? `Vai faltar em ${mes}` : `Deve sobrar em ${mes}`}</p>${total(Math.abs(p.sobra))}<p>${p.entra ? `Devem entrar ${brl(p.entra)} e sair ${brl(p.sai)}` : "Falta dizer quanto você deve receber."}</p>${bt("salarioPrev", "Mudar o salário previsto", "linkb", p.ym)}</div>
+  return `<div class="topo"><div class="barra"><h1 style="font-size:20px">Previsão</h1><a class="icone" style="margin-right:-12px" href="#ajustes" aria-label="Ajustes">${svg(I.ajustes)}</a></div><div class="situacao"><div><p class="rotulo">${falta ? `Vai faltar em ${mes}` : `Deve sobrar em ${mes}`}</p>${total(Math.abs(p.sobra))}<p>${p.entra ? `Devem entrar ${brl(p.entra)} e sair ${brl(p.sai)}` : "Falta dizer quanto você deve receber."}</p>${p.entra ? bt("mesPrev", `Ajustar ${mes}`, "bt claro", p.ym) : bt("salarioPrev", "Mudar o salário previsto", "linkb", p.ym)}</div>
     <div>${p.entra && !falta ? `<div class="faixa" aria-hidden="true">${partes.filter(x => x[1] > 0).map(x => `<i style="flex-grow:${x[1]};background:${x[2]}"></i>`).join("")}</div>` : ""}<div class="legenda">${partes.map(([t, n, c]) => `<div><i style="background:${c}"></i><span>${t}</span><strong>${brl(n)}</strong></div>`).join("")}</div></div></div></div>
-  <div class="corpo painel"><section><h2>Mês a mês</h2><p class="suave">Toque em um mês para ver os detalhes dele.</p>${ms.map(x => bt("mesPrev", `<span class="barra"><b>${maiuscula(N.mesAno(x.ym))}</b><strong class="${x.sobra < 0 ? "alerta" : ""}">${brl(x.sobra)}</strong></span><span class="trilho"><i class="${x.sobra < 0 ? "passou" : ""}" style="width:${Math.abs(x.sobra) / maior * 100}%"></i></span><small>${brl(x.certo)} já comprometidos${x.acabam.length ? `. Acaba: ${esc(x.acabam.join(", "))}` : ""}</small>`, "orc", x.ym, `aria-pressed="${x === p}"`)).join("")}<p class="cartao" style="margin-top:14px">Somando os 12 meses: <strong>${brl(N.soma(ms, x => x.sobra))}</strong></p></section>
-    <section><h2>O que sai em ${mes}</h2>${PARTES.filter(([k]) => p[k].length).map(([k, t, , s]) => abre("p|" + k, `<span><b>${t}</b><small>${s}</small></span><strong>${brl(v(p[k]))}</strong>`, () => p[k].map(x => `<div class="linha"><span><b>${esc(x.nome)}</b>${x.parc ? `<small>parcela ${x.parc} de ${x.n}</small>` : ""}</span><strong>${x.aprox ? "≈ " : ""}${brl(x.valor)}</strong></div>`).join(""))).join("") || '<p class="suave">Nada cadastrado.</p>'}
-      ${bt("verMes", `Mudar valores de ${mes}`, "bt oco", p.ym, 'style="margin-top:14px"')}<p class="suave" style="margin-top:10px">Se você mudar uma conta que varia em ${mes}, os meses seguintes usam o valor novo. 13º, férias e diárias só entram depois que você cadastrar em Receitas.</p></section></div>`;
+  <div class="corpo"><h2>Mês a mês</h2><p class="suave">Toque em um mês para ver e mudar os valores dele.</p><div class="meses">${ms.map(x => bt("mesPrev", `<span class="barra"><b>${maiuscula(N.mesAno(x.ym))}</b><strong class="${x.sobra < 0 ? "alerta" : ""}">${brl(x.sobra)}</strong></span><span class="trilho"><i class="${x.sobra < 0 ? "passou" : ""}" style="width:${Math.abs(x.sobra) / maior * 100}%"></i></span><small>${brl(x.certo)} já comprometidos${x.acabam.length ? `. Acaba: ${esc(x.acabam.join(", "))}` : ""}</small>`, "orc", x.ym)).join("")}</div>
+    <p class="cartao" style="margin-top:14px">Somando os 12 meses: <strong>${brl(N.soma(ms, x => x.sobra))}</strong></p><p class="suave" style="margin-top:10px">As contas que variam repetem o último valor. 13º, férias e diárias só entram depois que você cadastrar em Receitas.</p></div>`;
 }
+
+// ---- ajustar um mês -----------------------------------------------------------------------------
+// ui.aj {ym, novos: {id: texto digitado}, vale}. É uma simulação: nada muda até salvar. Campo vazio vale o que já estava.
+const novoAjuste = ym => ({ ym, novos: {}, vale: "so" });
+function contaAjuste() {
+  const { ym, novos, vale } = ui.aj, cent = Object.fromEntries(Object.entries(novos).filter(([, t]) => /\d/.test(t)).map(([id, t]) => [id, N.lerValor(t)])), rs = N.ajustar(db(), ym, cent, vale), ndb = { ...db(), ...Object.fromEntries(rs.map(r => [r.id, r])) };
+  return { rs, cent, antes: N.prever(db(), ym), p: N.prever(ndb, ym), doa: N.linhas(ndb, ym, "outros").filter(x => N.ehDoacao(db(), x)) };
+}
+function linhasAjuste(ym) { // o que dá para mexer, do maior para o menor, e o que já está comprometido
+  const cs = N.linhas(db(), ym, "contas"), os = N.linhas(db(), ym, "outros"), mexe = x => !x.pago && x.k === "item" && x.tipo !== "fixa", tot = x => x.bruto ?? x.valor;
+  const livres = [...cs.filter(mexe), ...os.filter(x => !x.pago)].map(x => { const b = N.bancoDe(db(), db()[x.id]), ja = b ? N.parcelasNaFatura(db(), b, ym) || 0 : 0; return { ...x, valor: tot(x), min: Math.min(tot(x), Math.max(ja, x.sep || 0)) }; }).sort((a, b) => b.valor - a.valor);
+  return { livres, presas: [...cs.filter(x => !mexe(x)), ...os.filter(x => x.pago)].map(x => ({ ...x, valor: tot(x) === x.valor || x.pago ? x.valor : tot(x), presa: true })) };
+}
+const topoAjuste = ({ antes, p, rs }) => { const mes = N.nomeMes(p.ym); return `<p class="rotulo">${p.sobra < 0 ? `Faltam para fechar ${mes}` : p.sobra ? `Sobram em ${mes}` : `${maiuscula(mes)} fechou`}</p><div class="grande">${brl(Math.abs(p.sobra))}</div><p>${rs.length ? `Antes: ${antes.sobra < 0 ? "faltavam" : "sobravam"} ${brl(Math.abs(antes.sobra))}` : p.entra ? `Devem entrar ${brl(p.entra)} e sair ${brl(p.sai)}` : "Falta dizer quanto você deve receber."}</p>`; };
+function acoesAjuste(x, { cent, p }) {
+  const v = cent[x.id] ?? x.valor, tira = x.presa ? 0 : Math.min(-p.sobra, v - x.min);
+  return `${tira > 0 ? bt("tirarDaqui", `Tirar ${brl(tira)}`, "linkb", x.id) : ""}${v !== x.valor ? bt("voltarValor", `Voltar para ${brl(x.valor)}`, "linkb", x.id) : ""}`;
+}
+const linhaAjuste = (x, c) => x.k === "debito" || x.pago ? `<div class="linha"><span><b>${esc(x.nome)}</b><small>${sub(x)}</small></span><strong>${brl(x.valor)}</strong></div>`
+  : `<div class="linha aj" data-linha="${esc(x.id)}"><span><b>${esc(x.nome)}</b>${x.min || x.sep ? `<small>o total da fatura; ${brl(x.min || x.sep)} são parcelas</small>` : ""}<span class="acoes">${acoesAjuste(x, c)}</span></span><input id="aj-${esc(x.id)}" data-aj="${esc(x.id)}" inputmode="decimal" autocomplete="off" aria-label="${esc(x.nome)}" placeholder="${reais(x.valor)}" value="${esc(ui.aj.novos[x.id] ?? reais(x.valor))}"></div>`;
+function dicaAjuste({ p, doa }) {
+  const mes = N.nomeMes(p.ym), dado = N.soma(doa, x => x.valor), min = Math.ceil(p.entra / 10), guardado = p.sobra < 0 && p.ym === N.addMes(atual(), 1) ? N.placar(db(), atual()).depois : 0, ant = N.nomeMes(atual());
+  return `${doa.length && dado < min ? `<p class="cartao"><b>Doação abaixo de 10%.</b> Em ${mes} ela soma ${brl(dado)}, e 10% do que entra são ${brl(min)}.</p>` : ""}${guardado > 0 ? `<p class="cartao">Pelas suas Contas, ${ant} termina com ${brl(guardado)}. A previsão não leva essa sobra para ${mes}. Se ela ficar guardada, ${guardado >= -p.sobra ? "já cobre o que falta" : "cobre uma parte"}.</p>` : ""}`;
+}
+function vAjustar() {
+  ui.aj ||= novoAjuste(N.addMes(atual(), 1)); const { ym, vale } = ui.aj, mes = N.nomeMes(ym), c = contaAjuste(), { livres, presas } = linhasAjuste(ym);
+  return `<div class="topo preso">${topoSimples(maiuscula(N.mesAno(ym)), "previsao")}<div id="aj-topo" aria-live="polite">${topoAjuste(c)}</div></div>
+  <div class="corpo pilha estreito"><div id="aj-dica" class="pilha">${dicaAjuste(c)}</div><section><h2>Dá para mexer</h2><p class="suave">${livres.length ? "Mude os valores ou toque em Tirar. Nada muda até você salvar." : `Nenhuma conta que varia em ${mes}.`}</p>${livres.map(x => linhaAjuste(x, c)).join("")}</section>
+    ${presas.length ? abre("aj", `<span><b>Já comprometido</b><small>Dívidas, parcelas e contas fixas</small></span><strong>${brl(N.soma(presas, x => x.valor))}</strong>`, () => presas.map(x => linhaAjuste(x, c)).join("")) : ""}
+    <div class="linha"><span><b>Deve entrar</b><small>${c.p.estimada ? "salário previsto" : "o que está em Receitas"}</small>${c.p.estimada ? bt("salarioPrev", "Mudar o salário previsto", "linkb", ym) : ""}</span><strong>${brl(c.p.entra)}</strong></div>
+    <label class="campo">Os valores novos valem<select id="aj-vale">${opcoes([["so", `Só em ${mes}`], ["frente", `De ${mes} em diante`]], vale)}</select></label>
+    ${bt("salvarAjuste", "Salvar", "bt", "", c.rs.length ? "" : "disabled")}<a class="bt oco" href="#previsao">Sair sem salvar</a></div>`;
+}
+function refazerAjuste() { // sem redesenhar os campos, para não perder o cursor
+  const c = contaAjuste(), { livres, presas } = linhasAjuste(ui.aj.ym); $("#aj-topo").innerHTML = topoAjuste(c); $("#aj-dica").innerHTML = dicaAjuste(c); $('[data-a="salvarAjuste"]').disabled = !c.rs.length;
+  for (const x of [...livres, ...presas]) { const l = tela.querySelector(`[data-linha="${CSS.escape(x.id)}"] .acoes`); if (l) l.innerHTML = acoesAjuste(x, c); }
+}
+function porAjuste(id, valor) { ui.aj.novos[id] = reais(valor); $("#aj-" + CSS.escape(id)).value = reais(valor); refazerAjuste(); }
+const linhaDe = id => { const { livres, presas } = linhasAjuste(ui.aj.ym); return [...livres, ...presas].find(x => x.id === id); };
 function jSalario(ym) {
   const v = N.salarioPrevisto(db(), ym);
   abrir(`<form class="pilha" data-f="salarioPrev"><h2>Salário previsto a partir de ${N.mesAno(ym)}</h2><input type="hidden" name="ym" value="${ym}"><label class="campo">Quanto deve cair na conta<input name="valor" required inputmode="decimal" autocomplete="off" value="${v ? reais(v) : ""}"></label><p class="suave">O líquido, só do salário. Vale desse mês em diante e só na previsão: não muda Receitas nem o placar.</p><p class="erro"></p><button class="bt">Salvar</button>${vivo("prev-" + ym) ? bt("tirarSalario", "Voltar ao último salário", "bt oco", ym) : ""}${cancelar}</form>`);
@@ -280,14 +318,14 @@ const FASES = {
 };
 
 // ---- rotas e pintura --------------------------------------------------------------------------
-const ROTAS = { contas: vContas, receitas: vReceitas, dividas: vDividas, faturas: vFaturas, previsao: vPrevisao, categorias: vCategorias, ajustes: vAjustes, antigo: vAntigo };
+const ROTAS = { contas: vContas, receitas: vReceitas, dividas: vDividas, faturas: vFaturas, previsao: vPrevisao, ajustar: vAjustar, categorias: vCategorias, ajustes: vAjustes, antigo: vAntigo };
 const rota = () => { const r = location.hash.slice(1); return Object.hasOwn(ROTAS, r) ? r : "contas"; };
 let ultima = "", devendo = false, pronto = false;
 function pintar(topo) {
   const foco = document.activeElement, sel = foco && tela.contains(foco) ? foco.id ? "#" + CSS.escape(foco.id) : foco.dataset.a ? `[data-a="${foco.dataset.a}"][data-v="${CSS.escape(foco.dataset.v || "")}"]` : null : null;
   if (fase) { menu.hidden = true; document.body.classList.add("sem-menu"); tela.innerHTML = FASES[fase](); scrollTo(0, 0); return; }
   const r = rota(); menu.hidden = false; document.body.classList.remove("sem-menu");
-  menu.innerHTML = [["contas", "Contas"], ["receitas", "Receitas"], ["dividas", "Dívidas"], ["faturas", "Faturas"], ["previsao", "Previsão"]].map(([k, t]) => `<a href="#${k}" ${k === r ? 'aria-current="page"' : ""}>${svg(I[k])}${t}</a>`).join("");
+  menu.innerHTML = [["contas", "Contas"], ["receitas", "Receitas"], ["dividas", "Dívidas"], ["faturas", "Faturas"], ["previsao", "Previsão"]].map(([k, t]) => `<a href="#${k}" ${k === (r === "ajustar" ? "previsao" : r) ? 'aria-current="page"' : ""}>${svg(I[k])}${t}</a>`).join("");
   tela.innerHTML = ROTAS[r]();
   if (topo || r !== ultima) scrollTo(0, 0); else if (sel) tela.querySelector(sel)?.focus({ preventScroll: true });
   ultima = r; devendo = false;
@@ -300,7 +338,7 @@ addEventListener("pointerdown", () => { apertado = true; }, true);
 for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => setTimeout(() => { apertado = false; }, 0), true);
 const depois = f => setTimeout(() => apertado ? depois(f) : f(), apertado ? 30 : 0);
 tela.addEventListener("focusout", () => depois(() => devendo && pintarComCuidado()));
-addEventListener("hashchange", () => { fechar(); if (fase) return; ui.impErro = ""; if (rota() === "categorias" && ["contas", "faturas"].includes(ultima)) ui.volta = ultima; pintar(true); });
+addEventListener("hashchange", () => { fechar(); if (fase) return; ui.impErro = ""; if (rota() === "categorias" && ["contas", "faturas"].includes(ultima)) ui.volta = ultima; if (ultima === "ajustar" && rota() !== "ajustar" && ui.aj) { if (contaAjuste().rs.length) avisar(`Você saiu sem salvar: ${N.nomeMes(ui.aj.ym)} ficou como estava.`); ui.aj = null; } pintar(true); });
 
 // ---- ações ------------------------------------------------------------------------------------
 const A = {
@@ -310,7 +348,10 @@ const A = {
   marcar, novoItem: q => jItem("", q), mudar: id => db()[id].k === "debito" ? jValor(id) : jItem(id),
   pular: id => { const ym = ui.ym, v = N.idValor(ym, id), volta = copia([v, N.idFeito(ym, id)]); por({ ...(db()[v] || {}), id: v, k: "valor", ym, item: id, pula: true, del: undefined }); tirar(N.idFeito(ym, id)); fechar(); pintar(); avisar(`${db()[id].nome}: fora de ${N.nomeMes(ym)}.`, volta); },
   apagarItem: id => { const it = db()[id], volta = copia([id]); if (it.inicio >= ui.ym) tirar(id); else por({ ...it, fim: N.addMes(ui.ym, -1) }); fechar(); pintar(); avisar(`${it.nome}: apagado.`, volta); },
-  mesPrev: m => { ui.pym = m; pintar(true); }, salarioPrev: jSalario, tirarSalario: m => { tirar("prev-" + m); fechar(); pintar(); }, verMes: m => { ui.ym = m; location.hash = "contas"; },
+  mesPrev: m => { ui.aj = novoAjuste(m); location.hash = "ajustar"; }, voltarValor: id => porAjuste(id, linhaDe(id).valor),
+  tirarDaqui: id => { const x = linhaDe(id), { cent, p } = contaAjuste(), v = cent[id] ?? x.valor; porAjuste(id, v - Math.max(0, Math.min(-p.sobra, v - x.min))); },
+  salvarAjuste: () => { const { rs, p } = contaAjuste(), volta = copia(rs.map(r => r.id)), mes = maiuscula(N.nomeMes(p.ym)); if (!rs.length) return; por(...rs); ui.aj = null; location.hash = "previsao"; avisar(p.sobra < 0 ? `${mes}: ainda faltam ${brl(-p.sobra)}.` : p.sobra ? `${mes}: sobram ${brl(p.sobra)}.` : `${mes} fechou.`, volta); },
+  salarioPrev: jSalario, tirarSalario: m => { tirar("prev-" + m); fechar(); pintar(); },
   receita: jReceita, maisDesc: () => { $("#descontos").insertAdjacentHTML("beforeend", linhaDesc()); $("#descontos").lastElementChild.children[0].focus(); },
   repetir: id => { const r = N.repetida(db()[id], ui.ym); por(r); pintar(); avisar(`${nomeReceita(r)} repetido em ${N.nomeMes(ui.ym)}.`, () => tirar(r.id)); },
   apagar: id => { const volta = copia([id]), nome = nomeReceita(db()[id]); tirar(id); fechar(); pintar(); avisar(`${nome}: apagado.`, volta); },
@@ -397,6 +438,7 @@ document.addEventListener("submit", async e => {
   if (el.isConnected) { b.disabled = false; b.textContent = t; if (m) er.textContent = m; }
 });
 document.addEventListener("input", e => {
+  if (e.target.dataset.aj) { ui.aj.novos[e.target.dataset.aj] = e.target.value; refazerAjuste(); return; }
   const t = e.target, er = t.form?.querySelector(".erro"); if (er) er.textContent = "";
   if (t.form?.dataset.f === "receita") $("#liquido").innerHTML = liquidoHtml(lerReceita(t.form));
   if (t.id === "guardei") $('[data-a="guardado"]').disabled = !t.checked;
@@ -405,6 +447,7 @@ document.addEventListener("change", async e => {
   const t = e.target;
   if (t.name === "grupo" && $("#grupo-novo")) { const n = $("#grupo-novo"); n.hidden = t.value !== NOVA; if (!n.hidden) n.querySelector("input").focus(); }
   else if (t.name === "tipo" && t.form?.dataset.f === "item") { $("#ajuda-tipo").textContent = AJUDA[t.value]; const v = $("#vale"); if (v) v.hidden = t.value !== "fixa"; }
+  else if (t.id === "aj-vale") ui.aj.vale = t.value;
   else if (t.id === "imp-arq") { const a = t.files[0]; t.value = ""; await lerArquivo(a); }
   else if (t.dataset.compra) { if (t.value === NOVA) { t.value = ""; jGrupo("", t.dataset.compra); } else { t.blur(); classificar(t.dataset.compra, t.value); } }
   else if (t.id === "manter") { aberto = t.checked; await B.manterAberto(aberto); }
