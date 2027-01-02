@@ -1,5 +1,5 @@
 // Lê a fatura do cartão ou o extrato da conta (OFX ou CSV) no próprio aparelho e estuda os gastos por categoria. Nada daqui usa a rede.
-import { addDias, addMes, difMes, lista, vivo, soma, linhas, grupos, bancoDe as bancoDaConta, contaDaFatura, calendario } from "./nucleo.js";
+import { addDias, addMes, difMes, lista, vivo, soma, linhas, grupos, bancoDe as bancoDaConta, contaDaFatura, calendario, orcamento, mesmaCompra } from "./nucleo.js";
 
 export function decodificar(bytes) { try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); } }
 const semAcento = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -78,7 +78,7 @@ export function categoria(db, nome) {
 }
 // O que lembrar de cada loja, olhando todas as compras dela.
 export function aprender(db, nomes) {
-  const cs = lista(db, "compra");
+  const cs = [...lista(db, "compra"), ...lista(db, "nota").filter(n => n.nome && !n.ajuste)];
   return [...new Set(nomes.map(chaveLoja))].flatMap(k => { const gs = [...new Set(cs.filter(x => chaveLoja(x.nome) === k).map(x => grupoDe(db, x)).filter(Boolean))]; return gs.length ? [{ id: idRegra(k), k: "regra", grupo: gs.length === 1 ? gs[0] : "", varia: gs.length > 1, del: undefined }] : []; });
 }
 
@@ -88,12 +88,12 @@ export function aprender(db, nomes) {
 export function importar(db, { banco, tipo, venc, itens }) {
   const cartao = tipo === "cartao", ym = venc.slice(0, 7), dias = itens.map(x => x.data).sort();
   const velhas = lista(db, "compra").filter(c => c.banco === banco && c.tipo === tipo && (cartao ? c.ym === ym : c.data >= dias[0] && c.data <= dias.at(-1)));
-  const igual = x => [x.data, x.valor, chaveLoja(x.nome)].join("|"), sobra = new Set(velhas), ids = new Set();
-  const novas = itens.map(x => {
-    const id = `cp-${banco}-${tipo}-${cartao ? ym + "-" : ""}${x.id}`, v = velhas.find(c => c.id === id) || velhas.find(c => sobra.has(c) && igual(c) === igual(x)); sobra.delete(v); ids.add(id);
-    return { id, k: "compra", banco, tipo, ym: cartao ? ym : x.data.slice(0, 7), data: x.data, valor: x.valor, nome: x.nome, ...(x.parc ? { parc: x.parc } : {}), grupo: v && grupoDe(db, v) || categoria(db, x.nome), del: undefined };
+  const igual = x => [x.data, x.valor, chaveLoja(x.nome)].join("|"), sobra = new Set(velhas), ids = new Set(), notas = new Set(cartao ? lista(db, "nota").filter(n => n.banco === banco && grupoDe(db, n)) : []);
+  const herdadas = [], novas = itens.map(x => {
+    const id = `cp-${banco}-${tipo}-${cartao ? ym + "-" : ""}${x.id}`, v = velhas.find(c => c.id === id) || velhas.find(c => sobra.has(c) && igual(c) === igual(x)), n = !x.parc || x.parc.k === 1 ? [...notas].find(n => mesmaCompra(x, n)) : null; sobra.delete(v); notas.delete(n); ids.add(id); if (n) herdadas.push(x.nome);
+    return { id, k: "compra", banco, tipo, ym: cartao ? ym : x.data.slice(0, 7), data: x.data, valor: x.valor, nome: x.nome, ...(x.parc ? { parc: x.parc } : {}), grupo: v && grupoDe(db, v) || n?.grupo || categoria(db, x.nome), del: undefined };
   });
-  return { ym: cartao ? ym : dias.at(-1).slice(0, 7), novas, some: velhas.filter(c => !ids.has(c.id)).map(c => c.id) };
+  return { ym: cartao ? ym : dias.at(-1).slice(0, 7), novas, herdadas, some: velhas.filter(c => !ids.has(c.id)).map(c => c.id) };
 }
 
 // ---- parcelas -----------------------------------------------------------------------------------
@@ -132,6 +132,13 @@ export function porCategoria(db, ym) {
   const põe = (id, nome, valor, de) => { if (!valor) return; if (!gs.has(id)) gs.set(id, { id, nome, total: 0, itens: [] }); const g = gs.get(id); g.total += valor; g.itens.push({ nome: de, valor }); }, solta = (v, de) => põe("fatura", "Fatura sem categoria", v, de);
   for (const x of ls) {
     const r = db[x.id], fat = r.k === "item" && ehFatura(db, r), b = fat ? bancoDaConta(db, r) : "", cs = b ? compras(db, b, "cartao", ym) : [];
+    const o = b && !x.pago ? orcamento(db, b, ym) : null;
+    if (o?.ativo && !o.fechada) { // ainda sem a fatura: o limite de cada categoria, ou o gasto, se já passou
+      let resto = x.valor; const da = (g, v, de) => { v = Math.min(v, resto); resto -= v; if (g) põe(g, db[g].nome, v, de); else solta(v, de); };
+      for (const p of parceladas(o.velhas)) if (!emContas(db, p)) da(grupoDe(db, p.c), p.c.valor, `Parcela: ${p.c.nome}`);
+      for (const g of o.grupos) da(g.id, Math.max(g.limite, g.gasto), g.id ? "Limite no cartão" : "Outros no cartão");
+      solta(resto, "Resto da fatura"); continue;
+    }
     if (cs.length) {
       const fora = new Set(parceladas(cs).filter(p => { const d = emContas(db, p); return d && calendario(db, d).some(c => c.ym === ym); }).map(p => p.c)), es = estudo(db, cs.filter(c => !fora.has(c))).grupos.filter(g => g.total > 0), base = soma(es, g => g.total), cabe = Math.min(1, x.valor / base);
       let resto = x.valor; for (const g of es) { const v = Math.floor(g.total * cabe); resto -= v; if (g.id) põe(g.id, g.nome, v, `${x.nome}: ${g.itens.length} ${g.itens.length === 1 ? "compra" : "compras"}`); else solta(v, "Compras sem categoria"); }

@@ -70,6 +70,7 @@ input:not([type=checkbox]), select { min-height: 48px; padding: 8px 12px; border
 #nota-locais { margin-top: 8px; } #nota-locais:empty { display: none; } #nota-locais .ficha { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } button.investe { width: 100%; color: #fff; } .investe + .investe { margin-top: 8px; }
 .rot { display: flex; align-items: center; gap: 4px; min-height: 36px; } .olho { color: var(--claro); } .rot .olho { height: 36px; } .rot .olho svg { width: 21px; height: 21px; }
 .oculto input[inputmode=decimal]:not(:focus) { -webkit-text-security: disc; } .oculto input[inputmode=decimal]::placeholder { color: transparent; }
+.cartoes .barra strong small { display: inline; font-weight: 500; } .trilho i.perto { background: var(--ouro); } .cartoes .pg { margin-top: 6px; } small.alerta { color: var(--alerta) !important; }
 .investe { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: var(--meio); } .investe i { width: 12px; height: 12px; border-radius: 3px; background: var(--ouro); } .investe b { font-weight: 600; } .investe small { display: block; font-size: 14px; color: var(--claro); } .investe strong { font-size: 22px; } .preso p b { color: #fff; }
 .outros > div + div { margin-top: 24px; }
 .bt.claro { width: auto; min-height: 44px; margin-top: 12px; background: #fff; color: var(--verde); } .preso { position: sticky; top: 0; z-index: 4; padding-bottom: 14px; } .preso .grande { font-size: 38px; }

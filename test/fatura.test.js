@@ -84,3 +84,24 @@ test("contas por categoria: escolhida, mesmo nome ou palpite, e a soma é a de C
   db["vm-2026-12-f"].valor = 40001; const m = ver("2026-12")[0]; assert.ok(m.Mercado <= 15001 && m.Mercado >= 14999); // fatura menor que as compras: divide na proporção
   ver("2027-01"); assert.deepEqual(F.porCategoria(mapa(), "2026-12").grupos, []);
 });
+test("limites no cartão: a fatura vira parcelas mais limites, avisa onde passou e dá lugar ao que chegou", () => {
+  const nota = (id, valor, data, grupo, o = {}) => ({ id, k: "nota", banco: "nu", nome: id, valor, data, grupo, ...o }), c = (id, valor, data, ym, grupo = "", parc) => ({ id, k: "compra", banco: "nu", tipo: "cartao", ym, data, nome: id, valor, grupo, ...(parc ? { parc } : {}) }), M = "g-cat-mercado", L = "g-cat-lanchonete";
+  const db = Object.fromEntries([...N.PADRAO, { id: "fecha-nu", k: "fecha", banco: "nu", vence: 7, antes: 7 }, { id: "fat", k: "item", nome: "Fatura do cartão", lista: "contas", tipo: "variavel", inicio: "2026-12" }, c("p", 30000, "2026-10-02", "2026-12", "", { k: 2, n: 4 }), c("m", 40000, "2026-11-09", "2026-12", M)].map((r, i) => [r.id, { u: 1, c: i, ...r }]));
+  const põe = (...rs) => rs.forEach(r => { db[r.id] = { u: 2, c: 50, ...r }; }), val = ym => N.linhas(db, ym, "contas")[0].valor, gs = ym => N.orcamento(db, "nu", ym).grupos.map(g => [g.id, g.gasto, g.limite]);
+  assert.equal(N.orcamento(db, "nu", "2027-02").ativo, false); for (const [g, v] of [[M, 40000], [L, 25000], ["", 20000]]) põe(...N.mudarLimite(db, "nu", g, "2027-02", v, "frente"));
+  assert.deepEqual(["2027-01", "2027-02", "2027-03"].map(m => N.orcamento(db, "nu", m).ativo), [false, true, true]); assert.deepEqual(["2027-02", "2027-03"].map(val), [115000, 85000]); // a parcela 4 de 4 cai em fevereiro
+  põe(nota("n1", 10000, "2027-01-02", L), nota("n2", 5000, "2027-01-03", "g-casa"), nota("n3", 1000, "2027-01-04")); assert.deepEqual(gs("2027-02"), [[M, 0, 40000], [L, 10000, 25000], ["", 6000, 20000]]); assert.equal(val("2027-02"), 115000); // dentro do limite, nada muda
+  põe(nota("n4", 20000, "2027-01-05", L)); let l = N.linhas(db, "2027-02", "contas")[0]; assert.deepEqual([l.valor, l.previsto, l.limites, l.anotado], [120000, 115000, true, 36000]); assert.deepEqual(N.orcamento(db, "nu", "2027-02").passou.map(g => g.id), [L]); assert.equal(val("2027-03"), 85000);
+  const pz = F.porCategoria(db, "2027-02"); assert.equal(pz.total, 120000); assert.equal(N.soma(pz.grupos, g => g.total), 120000); assert.equal(pz.grupos.find(g => g.id === L).total, 30000);
+  // só em um mês, dele em diante, pelo ajuste, e tirar
+  põe(...N.mudarLimite(db, "nu", L, "2027-03", 10000, "so")); assert.deepEqual(["2027-03", "2027-04"].map(val), [70000, 85000]); põe(...N.ajustar(db, "2027-03", { [`lim|nu|${M}`]: 30000, [`lim|nu|${L}`]: 10000 }, "frente")); assert.deepEqual(["2027-02", "2027-03", "2027-04"].map(val), [120000, 60000, 75000]);
+  põe(...N.mudarLimite(db, "nu", L, "2027-04", null, "frente")); assert.deepEqual([...N.limites(db, "nu", "2027-04").keys()].sort(), ["", M]);
+  // parcela com check próprio não conta duas vezes
+  const sep = { ...db, d: { id: "d", k: "debito", nome: "Celular", valor: 30000, n: 4, pagas: 3, inicio: "2027-02", cartao: "nu", u: 1, c: 60 }, fat: { ...db.fat, banco: "nu" } }; assert.equal(N.soma(N.linhas(sep, "2027-02", "contas"), x => x.valor), 120000);
+  // importada antes de fechar: soma o que veio com o que falta; fechada: vale o que veio
+  põe(nota("aj", 700, "2027-01-20", undefined, { ajuste: true }), c("q", 30000, "2026-10-02", "2027-02", "", { k: 4, n: 4 }), c("a", 10000, "2027-01-02", "2027-02", L), c("z", 52000, "2027-01-08", "2027-02", M), { id: "fat-nu-2027-02", k: "fat", fechada: false });
+  assert.deepEqual(gs("2027-02"), [[M, 52000, 40000], [L, 30000, 25000], ["", 6700, 20000]]); assert.equal(val("2027-02"), 132000); assert.equal(N.fatura(db, "nu", "2027-02").fechada, false);
+  põe({ id: "fat-nu-2027-02", k: "fat", fechada: true }); l = N.linhas(db, "2027-02", "contas")[0]; assert.deepEqual([l.valor, l.real, l.aprox], [92000, true, false]); assert.ok(!N.notasSoltas(db, "nu").some(n => n.id === "aj"));
+  const cp = N.comparar(db, "nu", "2027-02"); assert.deepEqual(cp.grupos.map(g => [g.id, g.limite, g.anotado, g.gasto]), [[M, 40000, 0, 52000], [L, 25000, 30000, 10000], ["", 20000, 6000, 0]]); assert.deepEqual([cp.notou, cp.parcelas, cp.esquecidas.map(c => c.id)], [true, 30000, ["z"]]);
+  põe({ id: N.idFeito("2027-02", "fat"), k: "feito", valor: 91000, data: "2027-02-07" }); assert.equal(val("2027-02"), 91000);
+});
