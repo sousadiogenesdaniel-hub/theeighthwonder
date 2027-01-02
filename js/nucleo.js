@@ -100,8 +100,15 @@ export function fatura(db, banco, ym) {
   return { ym, notas, anotado, base, importada: cs.length > 0, previsto, pago: !!l?.pago, cabe: previsto - base - anotado, ...ciclo(db, banco, ym) };
 }
 // O mínimo que a fatura vai dar, pelo que foi anotado. 0: nada anotado, ou a fatura já chegou.
-export function jaGasto(db, banco, ym) {
-  const n = notasSoltas(db, banco).filter(n => n.ym === ym); return !n.length || importada(db, banco, ym).length ? 0 : soma(n, n => n.valor) + (parcelasNaFatura(db, banco, ym) || 0);
+const anotadoEm = (db, banco, ym) => { const n = notasSoltas(db, banco).filter(n => n.ym === ym); return !n.length || importada(db, banco, ym).length ? 0 : soma(n, n => n.valor); };
+export function jaGasto(db, banco, ym) { const v = anotadoEm(db, banco, ym); return v && v + (parcelasNaFatura(db, banco, ym) || 0); }
+// Onde a pessoa costuma comprar, do mais frequente ao menos. Vale o nome que ela mesma escreveu antes do que veio na fatura.
+export function locais(db, chave) {
+  const ls = new Map(), junta = (nome, data, meu) => { const k = nome && chave(nome); if (!k) return; const l = ls.get(k) || { nome, n: 0, ult: "", meu }; l.n++; if (meu >= l.meu && data > l.ult || meu > l.meu) l.nome = nome; l.meu ||= meu; if (data > l.ult) l.ult = data; ls.set(k, l); };
+  for (const n of lista(db, "nota")) junta(n.nome, n.data, true);
+  for (const x of lista(db, "item")) if (x.avulso && x.nome !== "Compra") junta(x.nome, vivo(db, idFeito(x.inicio, x.id))?.data || x.inicio, true);
+  for (const c of lista(db, "compra")) if (c.valor > 0 && c.tipo === "cartao" && (!c.parc || c.parc.k === 1)) junta(c.nome, c.data, false);
+  return [...ls.values()].sort((a, b) => b.meu - a.meu || b.n - a.n || (a.ult < b.ult ? 1 : -1)).map(l => l.nome.slice(0, 40));
 }
 
 // Variável sem valor no mês: repete o último. Na fatura, o que se repete são as compras à vista; as parcelas seguem o calendário delas e vão acabando.
@@ -137,7 +144,7 @@ export function destino(db, x) {
 }
 export function linhas(db, ym, qual) {
   const linha = (x, o) => { const f = vivo(db, idFeito(ym, x.id)), v = f ? f.valor : valorDe(db, x, ym); return { id: x.id, k: x.k, nome: x.nome, tipo: x.tipo, valor: v ?? ultimo(db, x, ym), aprox: v == null, pelaFatura: v == null && lista(db, "compra").length > 0 && !!bancoDe(db, x), pago: !!f, em: f?.data, ...o }; };
-  const r = lista(db, "item").filter(x => x.lista === qual && x.inicio <= ym && (!x.fim || ym <= x.fim) && !vivo(db, idValor(ym, x.id))?.pula).sort(porCriacao).map(x => { const l = linha(x), sep = x.banco ? separado(db, ym, x.banco) : 0, b = l.pago ? "" : bancoDe(db, x), ja = b ? jaGasto(db, b, ym) : 0; if (x.avulso) l.avulso = true; if (ja > l.valor) { l.previsto = l.valor; l.valor = ja; } return sep ? { ...l, bruto: l.valor, sep, valor: Math.max(0, l.valor - sep) } : l; });
+  const r = lista(db, "item").filter(x => x.lista === qual && x.inicio <= ym && (!x.fim || ym <= x.fim) && !vivo(db, idValor(ym, x.id))?.pula).sort(porCriacao).map(x => { const l = linha(x), sep = x.banco ? separado(db, ym, x.banco) : 0, b = l.pago ? "" : bancoDe(db, x), ja = b ? jaGasto(db, b, ym) : 0; if (x.avulso) l.avulso = true; if (ja) l.anotado = anotadoEm(db, b, ym); if (ja > l.valor) { l.previsto = l.valor; l.valor = ja; } return sep ? { ...l, bruto: l.valor, sep, valor: Math.max(0, l.valor - sep) } : l; });
   if (qual === "outros") for (const l of r) l.destino = destino(db, db[l.id]);
   if (qual === "contas") for (const d of lista(db, "debito").sort(porCriacao)) { const p = calendario(db, d).find(x => x.ym === ym); if (p) r.push(linha(d, { tipo: "parcela", parc: p.k, n: d.n, cartao: d.cartao, quitada: d.quitada === ym })); }
   return r;
@@ -167,7 +174,7 @@ export function prever(db, ym) {
     if (p) parcelas.push({ id: x.id, nome: `${x.nome}: parcelas`, valor: p }); variam.push(p ? { ...x, nome: `${x.nome}: o resto`, valor: x.valor - p } : x);
   }
   const v = l => soma(l, x => x.valor), outros = linhas(db, ym, "outros"), sai = v(ls) + v(outros);
-  return { ym, entra, estimada: !tem, parcelas, fixas, variam, outros, certo: v(parcelas) + v(fixas), sai, sobra: entra - sai, acabam: lista(db, "debito").filter(d => !d.quitada && calendario(db, d).at(-1)?.ym === ym).map(d => d.nome) };
+  return { ym, entra, estimada: !tem, parcelas, fixas, variam, outros, anotado: soma([...fixas, ...variam], x => x.anotado || 0), certo: v(parcelas) + v(fixas), sai, sobra: entra - sai, acabam: lista(db, "debito").filter(d => !d.quitada && calendario(db, d).at(-1)?.ym === ym).map(d => d.nome) };
 }
 
 // ---- ajustar um mês -----------------------------------------------------------------------------
