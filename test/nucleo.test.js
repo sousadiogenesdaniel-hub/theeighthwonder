@@ -103,3 +103,20 @@ test("destino: escolhido, do app antigo ou pelo nome", () => {
   assert.deepEqual([d({ nome: "Investimentos" }), d({ nome: "doações" }), d({ nome: "Dízimo" }), d({ nome: "Tesouro Selic" }), d({ nome: "Reserva" }), d({}), d({ id: "it-ct1" }), d({ id: "it-ct2" }), d({ id: "it-cat-doacao" }), d({ id: "it-cat-investimento" }), d({ nome: "Investimento", destino: "outro" })], ["investimento", "doacao", "doacao", "investimento", "investimento", "outro", "doacao", "investimento", "doacao", "investimento", "outro"]);
   const db = mapa(item("inv", { nome: "Investir", lista: "outros", valor: 100 }), item("net", { nome: "Reserva da casa", valor: 100 })); assert.equal(N.linhas(db, "2026-12", "outros")[0].destino, "investimento"); assert.equal(N.linhas(db, "2026-12", "contas")[0].destino, undefined);
 });
+test("anotar no cartão: a compra vai para a fatura certa pelo dia do fechamento", () => {
+  const db = mapa({ id: "fecha-nu", k: "fecha", banco: "nu", vence: 7, antes: 7 }), f = d => N.faturaDe(db, "nu", d);
+  assert.deepEqual(["2026-12-30", "2026-12-31", "2027-01-15", "2027-01-30", "2027-01-31", "2027-02-27", "2027-02-28", "2027-03-30"].map(f), ["2027-01", "2027-02", "2027-02", "2027-02", "2027-03", "2027-03", "2027-04", "2027-04"]);
+  db["fecha-nu"] = { ...db["fecha-nu"], vence: 31, antes: 10 }; assert.deepEqual(N.ciclo(db, "nu", "2027-02"), { venc: "2027-02-28", fecha: "2027-02-18" }); assert.deepEqual(["2027-02-17", "2027-02-18"].map(f), ["2027-02", "2027-03"]);
+});
+test("anotar no cartão: gasta o reservado, só aumenta a fatura se passar, e some quando a compra real chega", () => {
+  const nota = (id, valor, data, o = {}) => ({ id, k: "nota", banco: "nu", nome: "", valor, data, ...o }), c = (id, valor, data, ym, parc) => ({ id, k: "compra", banco: "nu", tipo: "cartao", ym, data, nome: id, valor, grupo: "", ...(parc ? { parc } : {}) });
+  const db = mapa(rec("s"), { id: "fecha-nu", k: "fecha", banco: "nu", vence: 7, antes: 7 }, item("fat", { nome: "Fatura do cartão", tipo: "variavel" }), ok("2026-12", "fat", 100000), c("p", 30000, "2026-11-02", "2026-12", { k: 2, n: 9 }), c("m", 70000, "2026-11-09", "2026-12")), antes = ["2027-01", "2027-02", "2027-03"].map(m => N.prever(db, m).sai);
+  db.n1 = nota("n1", 4000, "2026-12-31"); db.n2 = nota("n2", 6000, "2027-01-05"); assert.deepEqual(["2027-01", "2027-02", "2027-03"].map(m => N.prever(db, m).sai), antes); // ainda cabe: nenhum mês muda
+  let f = N.fatura(db, "nu", "2027-02"); assert.deepEqual([f.previsto, f.base, f.anotado, f.cabe, f.importada, f.venc], [100000, 30000, 10000, 60000, false, "2027-02-07"]);
+  db.n3 = nota("n3", 65000, "2027-01-10"); f = N.fatura(db, "nu", "2027-02"); assert.deepEqual([f.previsto, f.cabe], [100000, -5000]); const l = N.linhas(db, "2027-02", "contas")[0]; assert.deepEqual([l.valor, l.previsto], [105000, 100000]); assert.deepEqual(["2027-01", "2027-02", "2027-03"].map(m => N.prever(db, m).sai), [antes[0], antes[1] + 5000, antes[2]]);
+  const sep = { ...db, d: { ...deb({ nome: "Celular", valor: 30000, n: 9, pagas: 2, inicio: "2027-01", cartao: "nu" }), u: 1, c: 9 }, fat: { ...db.fat, banco: "nu" } }; assert.equal(N.prever(sep, "2027-02").sai, antes[1] + 5000); // parcela separada não conta de novo
+  const pago = { ...db, x: ok("2027-02", "fat", 90000) }; pago[pago.x.id] = pago.x; assert.equal(N.linhas(pago, "2027-02", "contas")[0].valor, 90000); // depois do check vale o que foi pago
+  // chega a fatura: n1 com um dia de diferença, n2 não veio, e a compra repetida só serve a uma nota
+  Object.assign(db, mapa(c("a", 4000, "2027-01-01", "2027-02"), c("b", 65000, "2027-01-10", "2027-02"), c("p3", 30000, "2026-11-02", "2027-02", { k: 4, n: 9 }))); f = N.fatura(db, "nu", "2027-02"); assert.deepEqual([f.importada, f.notas.map(n => n.id), f.base], [true, ["n2"], 99000]); assert.equal(N.linhas(db, "2027-02", "contas")[0].previsto, undefined);
+  db.n4 = nota("n4", 4000, "2027-01-02"); assert.deepEqual(N.notasSoltas(db, "nu").map(n => n.id), ["n4", "n2"]); db.n2.para = "2027-03"; assert.equal(N.notasSoltas(db, "nu").find(n => n.id === "n2").ym, "2027-03"); assert.deepEqual(N.notasSoltas(db, "bb"), []);
+});

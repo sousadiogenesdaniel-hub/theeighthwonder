@@ -66,6 +66,7 @@ input:not([type=checkbox]), select { min-height: 48px; padding: 8px 12px; border
 .cor { flex: none; width: 14px; height: 14px; border-radius: 4px; } .espaco { display: inline-block; margin-top: 14px; } .gastos > div + div { margin-top: 10px; }
 .com-pct > div { grid-template-columns: 12px minmax(0, 1fr) auto 46px; } .com-pct small { font-size: 13px; color: var(--claro); text-align: right; } .com-pct strong { white-space: nowrap; }
 .dois { font-size: 20px; line-height: 1.15; text-align: center; } .dois small { display: block; font-size: 13px; font-weight: 600; color: var(--claro); }
+.fim { align-items: flex-end; } .aberta .grande { font-size: 26px; } .aberta .linkb { min-height: 32px; font-size: 14px; } h3 { font-size: 16px; } .acoes + .linha { margin-top: 4px; }
 .investe { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: var(--meio); } .investe i { width: 12px; height: 12px; border-radius: 3px; background: var(--ouro); } .investe b { font-weight: 600; } .investe small { display: block; font-size: 14px; color: var(--claro); } .investe strong { font-size: 22px; } .preso p b { color: #fff; }
 .outros > div + div { margin-top: 24px; }
 .bt.claro { width: auto; min-height: 44px; margin-top: 12px; background: #fff; color: var(--verde); } .preso { position: sticky; top: 0; z-index: 4; padding-bottom: 14px; } .preso .grande { font-size: 38px; }

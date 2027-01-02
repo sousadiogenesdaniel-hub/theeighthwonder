@@ -77,7 +77,33 @@ export function parcelasNaFatura(db, banco, ym) {
   const cs = lista(db, "compra").filter(c => c.banco === banco && c.tipo === "cartao" && c.ym <= ym), ult = cs.reduce((m, c) => c.ym > m ? c.ym : m, "");
   return ult ? soma(cs.filter(c => c.ym === ult && c.parc && c.valor > 0 && addMes(ult, c.parc.n - c.parc.k) >= ym), c => c.valor) : null;
 }
-export const bancoDe = (db, x) => x.k !== "item" || x.lista !== "contas" ? "" : x.banco || ["nu", "bb"].find(b => contaDaFatura(db, b)?.id === x.id && lista(db, "compra").some(c => c.banco === b && c.tipo === "cartao")) || "";
+export const bancoDe = (db, x) => x.k !== "item" || x.lista !== "contas" ? "" : x.banco || ["nu", "bb"].find(b => contaDaFatura(db, b)?.id === x.id && (lista(db, "compra").some(c => c.banco === b && c.tipo === "cartao") || lista(db, "nota").some(n => n.banco === b))) || "";
+// ---- compras anotadas no cartão -----------------------------------------------------------------
+// nota {banco, valor, nome, data, para?: fatura escolhida à mão}. Não é gasto novo: consome o que já está reservado para a fatura em Contas.
+// "fecha-banco" {vence: dia, antes: quantos dias antes do vencimento a fatura fecha}. Compra no dia em que fecha já vai para a seguinte.
+export function ciclo(db, banco, ym) {
+  const { vence, antes } = vivo(db, "fecha-" + banco) || { vence: 7, antes: 7 }, ult = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(), venc = `${ym}-${p2(Math.min(vence, ult))}`;
+  return { venc, fecha: addDias(venc, -antes) };
+}
+export function faturaDe(db, banco, dia) { let ym = dia.slice(0, 7); while (dia >= ciclo(db, banco, ym).fecha) ym = addMes(ym, 1); return ym; }
+// As anotadas que ainda não apareceram em fatura importada: mesmo valor e data próxima é a mesma compra, e cada compra só serve a uma nota.
+export function notasSoltas(db, banco) {
+  const ns = lista(db, "nota").filter(n => n.banco === banco).sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : porCriacao(a, b)); if (!ns.length) return [];
+  const cs = new Set(lista(db, "compra").filter(c => c.banco === banco && c.tipo === "cartao" && c.valor > 0 && (!c.parc || c.parc.k === 1))), dias = (a, b) => Math.abs(data(a) - data(b)) / 864e5;
+  return ns.filter(n => { const c = [...cs].filter(c => Math.abs(c.valor - n.valor) <= 1 && dias(c.data, n.data) < 4.5).sort((a, b) => dias(a.data, n.data) - dias(b.data, n.data))[0]; cs.delete(c); return !c; }).map(n => ({ ...n, ym: n.para || faturaDe(db, banco, n.data) }));
+}
+const importada = (db, banco, ym) => lista(db, "compra").filter(c => c.banco === banco && c.tipo === "cartao" && c.ym === ym);
+// Quanto de uma fatura já está gasto: as parcelas (ou o que já foi importado dela) mais o anotado. previsto é o valor dela em Contas.
+export function fatura(db, banco, ym) {
+  const cs = importada(db, banco, ym), notas = notasSoltas(db, banco).filter(n => n.ym === ym), anotado = soma(notas, n => n.valor), base = cs.length ? soma(cs, c => c.valor) : parcelasNaFatura(db, banco, ym) || 0;
+  const conta = contaDaFatura(db, banco), l = conta && linhas(db, ym, "contas").find(x => x.id === conta.id), previsto = l ? l.previsto ?? l.bruto ?? l.valor : 0;
+  return { ym, notas, anotado, base, importada: cs.length > 0, previsto, pago: !!l?.pago, cabe: previsto - base - anotado, ...ciclo(db, banco, ym) };
+}
+// O mínimo que a fatura vai dar, pelo que foi anotado. 0: nada anotado, ou a fatura já chegou.
+export function jaGasto(db, banco, ym) {
+  const n = notasSoltas(db, banco).filter(n => n.ym === ym); return !n.length || importada(db, banco, ym).length ? 0 : soma(n, n => n.valor) + (parcelasNaFatura(db, banco, ym) || 0);
+}
+
 // Variável sem valor no mês: repete o último. Na fatura, o que se repete são as compras à vista; as parcelas seguem o calendário delas e vão acabando.
 function ultimo(db, x, ym) {
   const no = m => vivo(db, idFeito(m, x.id))?.valor ?? vivo(db, idValor(m, x.id))?.valor, ms = []; let so;
@@ -110,8 +136,8 @@ export function destino(db, x) {
   return cat === "cat-doacao" ? "doacao" : cat === "cat-investimento" ? "investimento" : destinoPeloNome(x.nome);
 }
 export function linhas(db, ym, qual) {
-  const linha = (x, o) => { const f = vivo(db, idFeito(ym, x.id)), v = f ? f.valor : valorDe(db, x, ym); return { id: x.id, k: x.k, nome: x.nome, tipo: x.tipo, valor: v ?? ultimo(db, x, ym), aprox: v == null, pelaFatura: v == null && !!bancoDe(db, x), pago: !!f, em: f?.data, ...o }; };
-  const r = lista(db, "item").filter(x => x.lista === qual && x.inicio <= ym && (!x.fim || ym <= x.fim) && !vivo(db, idValor(ym, x.id))?.pula).sort(porCriacao).map(x => { const l = linha(x), sep = x.banco ? separado(db, ym, x.banco) : 0; return sep ? { ...l, bruto: l.valor, sep, valor: Math.max(0, l.valor - sep) } : l; });
+  const linha = (x, o) => { const f = vivo(db, idFeito(ym, x.id)), v = f ? f.valor : valorDe(db, x, ym); return { id: x.id, k: x.k, nome: x.nome, tipo: x.tipo, valor: v ?? ultimo(db, x, ym), aprox: v == null, pelaFatura: v == null && lista(db, "compra").length > 0 && !!bancoDe(db, x), pago: !!f, em: f?.data, ...o }; };
+  const r = lista(db, "item").filter(x => x.lista === qual && x.inicio <= ym && (!x.fim || ym <= x.fim) && !vivo(db, idValor(ym, x.id))?.pula).sort(porCriacao).map(x => { const l = linha(x), sep = x.banco ? separado(db, ym, x.banco) : 0, b = l.pago ? "" : bancoDe(db, x), ja = b ? jaGasto(db, b, ym) : 0; if (x.avulso) l.avulso = true; if (ja > l.valor) { l.previsto = l.valor; l.valor = ja; } return sep ? { ...l, bruto: l.valor, sep, valor: Math.max(0, l.valor - sep) } : l; });
   if (qual === "outros") for (const l of r) l.destino = destino(db, db[l.id]);
   if (qual === "contas") for (const d of lista(db, "debito").sort(porCriacao)) { const p = calendario(db, d).find(x => x.ym === ym); if (p) r.push(linha(d, { tipo: "parcela", parc: p.k, n: d.n, cartao: d.cartao, quitada: d.quitada === ym })); }
   return r;
