@@ -14,6 +14,7 @@ tudo é registrado à mão ou lido de um arquivo que a própria pessoa escolhe.
 - **Dívidas:** quanto falta, parcelas de cada mês e quitação de uma vez.
 - **Faturas:** Nubank e Banco do Brasil, em abas separadas, só para consulta. Lê fatura do cartão ou extrato da conta em OFX ou CSV e estuda os gastos por categoria.
 - **Previsão:** os próximos 12 meses, com setas para passar de um para o outro, com o que já está comprometido, o que é estimativa e quanto deve sobrar. Tocar em um mês abre os valores dele, para simular cortes até fechar a conta.
+- **Modo oculto:** o olho ao lado do número principal troca todos os valores por "R$ ••••". Fica guardado só no aparelho.
 - **Dois aparelhos:** sincroniza por um repositório privado do próprio dono, com tudo criptografado antes de sair do aparelho.
 
 ## Regras
